@@ -12,7 +12,7 @@ export interface WeeklyRhythmDayInput {
   tooltipLabel?: string;
 }
 
-export interface WeeklyRhythmDay {
+interface WeeklyRhythmDay {
   dateKey: string;
   dayNum: number;
   weekdayIndex: number; // 0=Mon .. 6=Sun

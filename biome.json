@@ -43,10 +43,6 @@
         "useExhaustiveDependencies": "warn",
         "noComponentHookFactories": "warn"
       },
-      "suspicious": {
-        "useIterableCallbackReturn": "warn",
-        "noImplicitAnyLet": "warn"
-      },
       "a11y": {
         "useAriaPropsSupportedByRole": "warn",
         "useButtonType": "warn",

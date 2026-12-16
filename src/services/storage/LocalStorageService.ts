@@ -127,7 +127,9 @@ export class LocalStorageService implements IStorageService {
             keysToRemove.push(k);
           }
         }
-        keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+        keysToRemove.forEach((k) => {
+          window.localStorage.removeItem(k);
+        });
       }
     } catch (err) {
       console.error('Error clearing app storage:', err);

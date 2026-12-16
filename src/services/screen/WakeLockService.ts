@@ -1,7 +1,7 @@
 /**
  * Screen Wake Lock Service to prevent mobile and desktop displays from sleeping
  */
-export class WakeLockService {
+class WakeLockService {
   private static instance: WakeLockService;
   private sentinel: WakeLockSentinel | null = null;
   private isRequested: boolean = false;

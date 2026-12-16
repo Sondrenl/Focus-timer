@@ -1,28 +1,9 @@
 import React from "react";
-import {
-    NavigationProvider,
-    useNavigation,
-    type NavigationContextValue,
-    type AppView,
-} from "./NavigationContext";
-import {
-    AuthProfileProvider,
-    useAuthProfile,
-    type AuthProfileContextValue,
-} from "./AuthProfileContext";
-import {
-    DataProvider,
-    useData,
-    type DataContextValue,
-} from "./DataContext";
+import { NavigationProvider, useNavigation } from "./NavigationContext";
+import { AuthProfileProvider } from "./AuthProfileContext";
+import { DataProvider } from "./DataContext";
 
-export { useNavigation, useAuthProfile, useData };
-export type {
-    AppView,
-    NavigationContextValue,
-    AuthProfileContextValue,
-    DataContextValue,
-};
+export { useNavigation };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     children,

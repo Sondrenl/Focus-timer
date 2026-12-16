@@ -21,10 +21,10 @@ Run `npm run check` before claiming any change is complete. **It runs completely
 
 | Command | What It Verifies |
 | :--- | :--- |
-| `npm run check` | Full gate: all TypeScript projects, Biome lint, Vitest suite, and Vite production build |
+| `npm run check` | Full gate: all TypeScript projects, Biome lint, Knip dead-code check, Vitest suite, and Vite production build |
 | `npm run typecheck` | Typechecks frontend/worker (`tsconfig.json`), Convex (`convex/tsconfig.json`), and tests (`tsconfig.test.json`) |
 | `npm run lint` | Biome error-level static analysis (bugs, unused imports/variables, unreachable code, top-level hook rules; use `npm run lint:all` to also inspect hook-dependency and a11y warnings) |
-| `npm run deadcode` | Knip check for unused files, exports, types, and dependencies (advisory while pre-existing baseline findings remain — ensure your diff introduces no new findings) |
+| `npm run deadcode` | Knip check for unused files, exports, types, and dependencies (enforced in `npm run check` and CI) |
 | `npm test` | Full Vitest + `convex-test` suite (use `npx vitest run tests/<file>.test.ts` for targeted runs) |
 | `npm run build` | Production TypeScript + Vite/Rolldown bundle |
 | `npm run format:check` | Opt-in Biome formatting check (`npm run format` to apply) |
@@ -36,11 +36,11 @@ Automated checks do **not** cover visual layout, mobile touch/swipe UX, real Web
 Pause and confirm with the user before:
 - Making breaking or destructive Convex schema changes on live tables.
 - Adding new dependencies or relaxing CSP, push-provider, or OAuth redirect allowlists.
-- Pushing a branch to GitHub (any non-`main` push triggers live dev deploys without waiting for PR `ci.yml`).
+- Pushing a branch to GitHub (any non-`main` push triggers live dev deploys).
 
 ## Git, Secrets & Deployment Boundaries
 
-Deployment workflows trigger directly on git pushes (`.github/workflows/deploy-convex.yml`, `.github/workflows/deploy-dev-frontend.yml`), whereas `.github/workflows/ci.yml` runs on pull requests — always run `npm run check` locally before pushing:
+Deployment workflows trigger directly on git pushes (`.github/workflows/deploy-convex.yml`, `.github/workflows/deploy-dev-frontend.yml`) and run full verification before deploying; always run `npm run check` locally before pushing:
 
 - **Never push directly to `main`**: Pushes to `main` automatically deploy to **production Convex** (`acrobatic-oyster-97`).
 - **Non-`main` pushes auto-deploy to dev**: Pushing any feature/fix branch deploys to **dev Convex** (`agile-seahorse-756`) and the dev Cloudflare Worker (`focus-dev.namlos.studio`).

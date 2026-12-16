@@ -179,7 +179,7 @@ const MainContent: React.FC = () => {
   );
 };
 
-export function App() {
+function App() {
   return (
     <AppProvider>
       <TimerProvider>

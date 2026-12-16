@@ -1,5 +1,5 @@
-export const LOCAL_DATA_OWNER_KEY = 'pomodor_local_data_owner_v1';
-export const GUEST_DATA_MODIFIED_KEY = 'pomodor_guest_modified_v1';
+const LOCAL_DATA_OWNER_KEY = 'pomodor_local_data_owner_v1';
+const GUEST_DATA_MODIFIED_KEY = 'pomodor_guest_modified_v1';
 
 export type LocalDataOwner = 'guest' | `user:${string}`;
 

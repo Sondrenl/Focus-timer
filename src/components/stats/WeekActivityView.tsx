@@ -16,7 +16,9 @@ export const WeekActivityView: React.FC<WeekActivityViewProps> = ({ activityBars
 
   const dayMap = useMemo(() => {
     const map = new Map<string, ActivityBarStat>();
-    activityBars.forEach((bar) => map.set(bar.key, bar));
+    activityBars.forEach((bar) => {
+      map.set(bar.key, bar);
+    });
     return map;
   }, [activityBars]);
 

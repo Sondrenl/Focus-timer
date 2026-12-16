@@ -14,7 +14,7 @@ const MAX_TAGS_LIMIT = 100;
 const MAX_LOCAL_ATTEMPTS = 5000;
 const MAX_PAUSE_INTERVALS = 50;
 
-export const MAX_DISPLAY_NAME_LENGTH = 50;
+const MAX_DISPLAY_NAME_LENGTH = 50;
 export const MAX_AVATAR_EMOJI_LENGTH = 32;
 
 export function sanitizeProfile(raw: Partial<UserProfile> | null | undefined): UserProfile {

@@ -56,32 +56,34 @@ export const list = query({
 
     const rawLimit = args.limit !== undefined && Number.isFinite(args.limit) ? args.limit : 2000;
     const safeLimit = Math.min(Math.max(1, Math.floor(rawLimit)), 5000);
-    let sessions;
-    if (args.startDate || args.endDate) {
-      const start = args.startDate
-        ? normalizeIsoBound(args.startDate, "start")
-        : "1970-01-01T00:00:00.000Z";
-      const end = args.endDate
-        ? normalizeIsoBound(args.endDate, "end")
-        : "9999-12-31T23:59:59.999Z";
-
-      sessions = await ctx.db
-        .query("sessions")
-        .withIndex("by_user_completed", (q) =>
-          q
-            .eq("userId", user._id)
-            .gte("completedAt", start)
-            .lte("completedAt", end)
-        )
-        .take(safeLimit);
-    } else {
-      const descSessions = await ctx.db
-        .query("sessions")
-        .withIndex("by_user_completed", (q) => q.eq("userId", user._id))
-        .order("desc")
-        .take(safeLimit);
-      sessions = descSessions.reverse();
-    }
+    const sessions =
+      args.startDate || args.endDate
+        ? await ctx.db
+            .query("sessions")
+            .withIndex("by_user_completed", (q) =>
+              q
+                .eq("userId", user._id)
+                .gte(
+                  "completedAt",
+                  args.startDate
+                    ? normalizeIsoBound(args.startDate, "start")
+                    : "1970-01-01T00:00:00.000Z"
+                )
+                .lte(
+                  "completedAt",
+                  args.endDate
+                    ? normalizeIsoBound(args.endDate, "end")
+                    : "9999-12-31T23:59:59.999Z"
+                )
+            )
+            .take(safeLimit)
+        : (
+            await ctx.db
+              .query("sessions")
+              .withIndex("by_user_completed", (q) => q.eq("userId", user._id))
+              .order("desc")
+              .take(safeLimit)
+          ).reverse();
 
     return sessions.map((s) => formatSessionRecord(s._id, s));
   },

@@ -27,7 +27,7 @@ export function filterPeriodCoffee<T extends StatCoffeeCup>(
  * Computes elapsed days for daily coffee average using UTC date boundaries
  * to prevent DST offset drift.
  */
-export function computeCoffeeElapsedDays(
+function computeCoffeeElapsedDays(
   periodType: TimePeriodType,
   referenceDate: Date,
   startDate: Date,
@@ -128,7 +128,7 @@ export function computeCoffeeElapsedDays(
 /**
  * Computes the peak coffee metric for the selected time window.
  */
-export function computeCoffeePeakMetric(
+function computeCoffeePeakMetric(
   filteredCoffee: StatCoffeeCup[],
   periodType: TimePeriodType,
   referenceDate: Date,
@@ -136,7 +136,9 @@ export function computeCoffeePeakMetric(
   tags: Tag[]
 ): CoffeePeakMetric {
   const tagMap = new Map<string, Tag>();
-  tags.forEach((t) => tagMap.set(t.id, t));
+  tags.forEach((t) => {
+    tagMap.set(t.id, t);
+  });
 
   const dayCupCounts = new Map<string, number>();
   filteredCoffee.forEach((c) => {

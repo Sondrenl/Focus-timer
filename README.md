@@ -86,7 +86,7 @@ Or individually:
 ### Verification, Testing & Build
 
 ```bash
-# Run full verification gate (typecheck + lint + test + build)
+# Run full verification gate (typecheck + lint + deadcode + test + build)
 npm run check
 
 # Individual checks

@@ -364,7 +364,9 @@ describe("Guest Repositories, Serialization & Backup Export", () => {
       // Peer-tab storage event invalidates memoryCache
       maxBytes = Infinity;
       store.set("quota:k1", JSON.stringify({ v: "peer-fresh" }));
-      listeners.forEach((fn) => fn({ key: "quota:k1", newValue: JSON.stringify({ v: "peer-fresh" }) }));
+      listeners.forEach((fn) => {
+        fn({ key: "quota:k1", newValue: JSON.stringify({ v: "peer-fresh" }) });
+      });
       expect(ls.getItem("k1", null)).toEqual({ v: "peer-fresh" });
 
       // TelemetryRepository trims oldest 25% on QuotaExceededError

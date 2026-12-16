@@ -49,22 +49,20 @@ export const list = query({
 
     const rawLimit = args.limit !== undefined && Number.isFinite(args.limit) ? args.limit : 2000;
     const safeLimit = Math.min(Math.max(1, Math.floor(rawLimit)), 5000);
-    let cups;
-    if (args.date) {
-      cups = await ctx.db
-        .query("coffee_cups")
-        .withIndex("by_user_date", (q) =>
-          q.eq("userId", user._id).eq("date", args.date!)
-        )
-        .take(100);
-    } else {
-      const descCups = await ctx.db
-        .query("coffee_cups")
-        .withIndex("by_user_date", (q) => q.eq("userId", user._id))
-        .order("desc")
-        .take(safeLimit);
-      cups = descCups.reverse();
-    }
+    const cups = args.date
+      ? await ctx.db
+          .query("coffee_cups")
+          .withIndex("by_user_date", (q) =>
+            q.eq("userId", user._id).eq("date", args.date!)
+          )
+          .take(100)
+      : (
+          await ctx.db
+            .query("coffee_cups")
+            .withIndex("by_user_date", (q) => q.eq("userId", user._id))
+            .order("desc")
+            .take(safeLimit)
+        ).reverse();
 
     cups.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 

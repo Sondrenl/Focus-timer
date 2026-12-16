@@ -5,14 +5,11 @@ import { useTodayKey } from './useTodayKey';
 import {
   generateAllPeriodInsights,
   selectTieredInsight,
-  InterestingStat,
 } from '../utils/insights';
 import {
   TimePeriodType,
   TagStat,
   ActivityBarStat,
-  ProductiveMetric,
-  CoffeePeakMetric,
   CustomDateRange,
 } from '../utils/stats/types';
 import {
@@ -31,12 +28,9 @@ import {
 import { computeCoffeeStats } from '../utils/stats/coffeeStats';
 
 export type {
-  InterestingStat,
   TimePeriodType,
   TagStat,
   ActivityBarStat,
-  ProductiveMetric,
-  CoffeePeakMetric,
 };
 
 export function useStatistics() {

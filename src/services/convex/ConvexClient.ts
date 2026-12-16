@@ -1,17 +1,13 @@
 import { ConvexReactClient } from "convex/react";
 import { isProduction } from "../../utils/environment";
 import {
-  PROD_CONVEX_URL,
-  DEV_CONVEX_URL,
   isConfiguredConvexUrl,
   resolveConvexUrl,
 } from "./convexOrigin";
 
-export { PROD_CONVEX_URL, DEV_CONVEX_URL };
-
 // Route production hostnames to prod Convex and local/preview/dev hostnames to dev Convex
 const useProdConvex = import.meta.env.PROD && isProduction();
-export const convexUrl = resolveConvexUrl(
+const convexUrl = resolveConvexUrl(
   useProdConvex,
   {
     VITE_CONVEX_PROD_URL: import.meta.env.VITE_CONVEX_PROD_URL,

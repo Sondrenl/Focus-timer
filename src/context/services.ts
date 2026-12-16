@@ -11,13 +11,13 @@ import { TelemetryTracker } from '../services/telemetry/TelemetryTracker';
 import { soundService } from '../services/audio/SoundService';
 import { notificationService } from '../services/notification/NotificationService';
 
-export const storageService = new LocalStorageService();
+const storageService = new LocalStorageService();
 export const tagRepository = new TagRepository(storageService);
 export const sessionRepository = new SessionRepository(storageService);
 export const settingsRepository = new SettingsRepository(storageService);
 export const profileRepository = new ProfileRepository(storageService);
 export const coffeeRepository = new CoffeeRepository(storageService);
-export const telemetryRepository = new TelemetryRepository(storageService);
+const telemetryRepository = new TelemetryRepository(storageService);
 export const telemetryTracker = new TelemetryTracker(telemetryRepository);
 
 export { soundService, notificationService };

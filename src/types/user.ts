@@ -47,7 +47,7 @@ export interface AuthState {
  * Portable user customization data exported in backups.
  * Private identifiers and PII (id, email, non-custom avatarUrl) are omitted.
  */
-export type ExportedProfile = Pick<UserProfile, 'displayName' | 'avatarEmoji' | 'dailyGoalMinutes'>;
+type ExportedProfile = Pick<UserProfile, 'displayName' | 'avatarEmoji' | 'dailyGoalMinutes'>;
 
 /**
  * Schema for exported JSON backup

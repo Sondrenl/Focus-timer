@@ -4,8 +4,7 @@
 
 ## Verification
 
-- [ ] `npm run check` passes (`typecheck`, `lint`, `test`, `build`)
-- [ ] `npm run deadcode` reviewed (no new unused files, exports, types, or dependencies)
+- [ ] `npm run check` passes (`typecheck`, `lint`, `deadcode`, `test`, `build`)
 - [ ] Added or updated regression/security tests for changed behavior
 
 ## Lean & Invariants Checklist

@@ -10,7 +10,7 @@ export interface DayTimeRangeBucket {
   totalSeconds: number;
 }
 
-export const DAY_TIME_RANGES: readonly {
+const DAY_TIME_RANGES: readonly {
   id: DayTimeRangeId;
   title: string;
   timeRange: string;
