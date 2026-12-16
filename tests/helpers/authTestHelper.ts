@@ -5,7 +5,7 @@ import { registerGoogleOauth } from "@convex-dev/auth/components/google/test";
 import schema from "../../convex/schema";
 import { components, internal } from "../../convex/_generated/api";
 
-export const convexModules = import.meta.glob("../../convex/**/*.*s");
+const convexModules = import.meta.glob("../../convex/**/*.*s");
 
 export function createConvexTest() {
   if (!process.env.CONVEX_CLOUD_URL) {

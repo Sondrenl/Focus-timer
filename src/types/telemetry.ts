@@ -9,9 +9,9 @@ export type AttemptOutcome =
   | 'switched'
   | 'abandoned_stale';
 
-export type AttemptStatus = 'in_progress' | AttemptOutcome;
+type AttemptStatus = 'in_progress' | AttemptOutcome;
 
-export type TelemetrySource = 'client' | 'server_scheduled';
+type TelemetrySource = 'client' | 'server_scheduled';
 
 export interface PauseInterval {
   pausedAt: string;
@@ -67,10 +67,4 @@ export interface SessionAttempt {
   completionLatencySeconds: number | null;
   source: TelemetrySource;
   updatedAtMs: number;
-}
-
-export interface MlTelemetryExport {
-  schemaVersion: number;
-  sessionAttempts: SessionAttempt[];
-  events?: unknown[];
 }

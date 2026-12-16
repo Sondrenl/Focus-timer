@@ -36,6 +36,9 @@ jobs:
       - name: Lint (Biome)
         run: npm run lint
 
+      - name: Dead-code check (Knip)
+        run: npm run deadcode
+
       - name: Run tests
         run: npm test
 

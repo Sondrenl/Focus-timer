@@ -81,7 +81,9 @@ export function computeTagDistribution(
   totalFocusSeconds: number
 ): TagStat[] {
   const tagMap = new Map<string, Tag>();
-  tags.forEach((t) => tagMap.set(t.id, t));
+  tags.forEach((t) => {
+    tagMap.set(t.id, t);
+  });
 
   const tagSecondsMap = new Map<string, { seconds: number; count: number }>();
   filteredSessions.forEach((s) => {

@@ -21,7 +21,7 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "deadcode": "knip",
-    "check": "npm run typecheck && npm run lint && npm test && npm run build"
+    "check": "npm run typecheck && npm run lint && npm run deadcode && npm test && npm run build"
   },
   "dependencies": {
     "@convex-dev/auth": "^2.1.0",
@@ -46,7 +46,6 @@
     "@vitejs/plugin-react": "^6.3.0",
     "concurrently": "^10.0.7",
     "convex-test": "^0.0.75",
-    "jose": "^6.2.18",
     "knip": "^6.56.2",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",

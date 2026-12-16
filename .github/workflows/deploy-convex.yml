@@ -56,8 +56,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
-        run: npm test
+      - name: Verify (typecheck, lint, deadcode, test, build)
+        run: npm run check
 
       - name: Deploy to Convex dev
         env:
@@ -102,8 +102,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
-        run: npm test
+      - name: Verify (typecheck, lint, deadcode, test, build)
+        run: npm run check
 
       - name: Deploy to Convex production
         env:

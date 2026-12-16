@@ -17,7 +17,9 @@ export function buildInsightContext(params: GenerateInsightsParams): InsightCont
   } = params;
 
   const tagMap = new Map<string, Tag>();
-  tags.forEach((t) => tagMap.set(t.id, t));
+  tags.forEach((t) => {
+    tagMap.set(t.id, t);
+  });
 
   const resolveValidTagId = (tagId: string | null | undefined): string | null => {
     if (!tagId) return null;

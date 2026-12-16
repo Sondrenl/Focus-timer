@@ -5,10 +5,10 @@
  * older hashed JavaScript/CSS chunks while a client tab remains open.
  */
 
-export const CHUNK_RELOAD_STORAGE_KEY = 'pomodoro_last_chunk_reload';
-export const CHUNK_RELOAD_COOLDOWN_MS = 20_000;
+const CHUNK_RELOAD_STORAGE_KEY = 'pomodoro_last_chunk_reload';
+const CHUNK_RELOAD_COOLDOWN_MS = 20_000;
 
-export function isChunkLoadError(error: unknown): boolean {
+function isChunkLoadError(error: unknown): boolean {
   if (!error) return false;
 
   let message = '';
@@ -31,7 +31,7 @@ export function isChunkLoadError(error: unknown): boolean {
   );
 }
 
-export function handleChunkLoadFailure(
+function handleChunkLoadFailure(
   error: unknown,
   reloadFn: () => void = () => {
     if (typeof window !== 'undefined' && window.location) {

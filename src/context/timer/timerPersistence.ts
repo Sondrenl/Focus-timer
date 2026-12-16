@@ -1,5 +1,4 @@
 import { SessionType, TimerStatus } from '../../types/timer';
-import { isMobileDevice } from '../../utils/environment';
 import {
   shouldResetForNewDay,
   getLogicalDayKey,
@@ -10,7 +9,7 @@ import {
 } from '../../utils/newDayCheck';
 
 export const TIMER_STORAGE_KEY = 'timer_state_v1';
-export const DEVICE_ID_KEY = 'focus_timer_device_id_v1';
+const DEVICE_ID_KEY = 'focus_timer_device_id_v1';
 
 const getOrCreateDeviceId = (): string => {
   if (typeof window === 'undefined') return 'server';
@@ -30,7 +29,6 @@ const getOrCreateDeviceId = (): string => {
 };
 
 export const DEVICE_ID = getOrCreateDeviceId();
-export const IS_MOBILE = isMobileDevice();
 
 export interface SavedTimerState {
   sessionType: SessionType;

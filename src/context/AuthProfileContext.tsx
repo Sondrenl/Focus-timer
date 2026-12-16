@@ -82,7 +82,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   });
 }
 
-export function pickConvexSettings(s: Partial<UserSettings>) {
+function pickConvexSettings(s: Partial<UserSettings>) {
   return {
     workDurationMinutes: s.workDurationMinutes,
     shortBreakDurationMinutes: s.shortBreakDurationMinutes,
@@ -103,7 +103,7 @@ function pickLocalSettings(s: Partial<UserSettings>): Partial<UserSettings> {
   };
 }
 
-export async function clearAccountLocalCaches(): Promise<{
+async function clearAccountLocalCaches(): Promise<{
   cleanProfile: UserProfile;
   cleanSettings: UserSettings;
 }> {

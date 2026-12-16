@@ -41,7 +41,9 @@ export const MonthActivityView: React.FC<MonthActivityViewProps> = ({ activityBa
   // Map of dateKey -> bar
   const dayMap = useMemo(() => {
     const map = new Map<string, ActivityBarStat>();
-    activityBars.forEach((bar) => map.set(bar.key, bar));
+    activityBars.forEach((bar) => {
+      map.set(bar.key, bar);
+    });
     return map;
   }, [activityBars]);
 

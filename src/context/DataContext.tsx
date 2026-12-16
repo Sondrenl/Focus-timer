@@ -10,7 +10,7 @@ import { useCoffeeData } from '../hooks/data/useCoffeeData';
 import { useCloudMigration } from '../hooks/data/useCloudMigration';
 import { useBackupAndMigration } from '../hooks/data/useBackupAndMigration';
 
-export interface DataResetEvent {
+interface DataResetEvent {
   id: number;
   scope: 'sessions-only' | 'factory-reset';
 }

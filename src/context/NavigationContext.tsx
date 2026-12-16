@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useMemo } from 'react';
 
-export type AppView = 'timer' | 'coffee' | 'tags' | 'stats' | 'settings' | 'profile';
+type AppView = 'timer' | 'coffee' | 'tags' | 'stats' | 'settings' | 'profile';
 
 export interface NavigationContextValue {
   currentView: AppView;
