@@ -36,6 +36,7 @@ Automated checks do **not** cover visual layout, mobile touch/swipe UX, real Web
 Pause and confirm with the user before:
 - Making breaking or destructive Convex schema changes on live tables.
 - Adding new dependencies or relaxing CSP, push-provider, or OAuth redirect allowlists.
+- Performing any Cloudflare write action (Worker, DNS, or route changes — treat Cloudflare tools as read-only by default, and let GitHub Actions handle deploys).
 - Pushing a branch to GitHub (any non-`main` push triggers live dev deploys).
 
 ## Git, Secrets & Deployment Boundaries
@@ -44,7 +45,7 @@ Deployment workflows trigger directly on git pushes (`.github/workflows/deploy-c
 
 - **Never push directly to `main`**: Pushes to `main` automatically deploy to **production Convex** (`acrobatic-oyster-97`).
 - **Non-`main` pushes auto-deploy to dev**: Pushing any feature/fix branch deploys to **dev Convex** (`agile-seahorse-756`) and the dev Cloudflare Worker (`focus-dev.namlos.studio`).
-- **Never run manual production deploy commands** or target `acrobatic-oyster-97` / `focus.namlos.studio` from agent sessions.
+- **Never run manual production deploy commands or mutate production infrastructure**: Never modify `acrobatic-oyster-97`, the `focus-timer` Worker, or `focus.namlos.studio` via CLI or Cloudflare/MCP tools (read-only inspection of `focus-timer-dev` / `focus-dev.namlos.studio` is fine).
 - **Never print, commit, or hardcode secrets** (`.env.local`, OAuth client secrets, VAPID private keys, or deploy tokens).
 - Use topic branches (`feat/...`, `fix/...`, `perf/...`, `chore/...`) and Conventional Commits (`feat(scope):`, `fix(scope):`, `perf(scope):`, `refactor(scope):`, `test:`, `chore(scope):`).
 
