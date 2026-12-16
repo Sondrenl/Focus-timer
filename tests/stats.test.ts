@@ -275,8 +275,8 @@ describe('coffeeStats', () => {
     expect(nov14Bars.find((b) => b.key === 'hour-23')?.totalSeconds).toBe(900);
     expect(computeProductiveMetric([], nov14Bars, 'day', new Date(2026, 10, 14, 12, 0, 0), false).subtext).toBe('15m focused');
 
-    const exactMidnight: StatSession = {
-      id: 'em-1', tagId: null, sessionType: 'WORK', durationSeconds: 1500,
+    const exactMidnight = {
+      id: 'em-1', tagId: null, sessionType: 'WORK' as const, durationSeconds: 1500,
       completedAt: new Date(2026, 10, 15, 0, 0, 0, 0).toISOString(),
     };
     expect(toDateKey(getEffectiveSessionDate(exactMidnight.completedAt, 1500)!)).toBe('2026-11-14');

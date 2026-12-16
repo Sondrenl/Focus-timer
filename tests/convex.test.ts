@@ -193,15 +193,15 @@ describe("Convex Backend Integration Tests (convex-test)", () => {
     await asUser.mutation(api.tags.resetToDefaults, {});
 
     const sessions = await asUser.query(api.sessions.list, {});
-    const customSession = sessions.find((s) => s.completedAt === "2026-03-10T09:00:00.000Z");
-    const defaultSession = sessions.find((s) => s.completedAt === "2026-03-10T11:00:00.000Z");
+    const customSession = sessions?.find((s) => s.completedAt === "2026-03-10T09:00:00.000Z");
+    const defaultSession = sessions?.find((s) => s.completedAt === "2026-03-10T11:00:00.000Z");
 
     expect(customSession?.tagId).toBeNull();
     expect(defaultSession?.tagId).toBe("tag-study");
 
     const coffeeCups = await asUser.query(api.coffee.list, {});
     expect(coffeeCups).toHaveLength(1);
-    expect(coffeeCups[0].tagId).toBeNull();
+    expect(coffeeCups?.[0].tagId).toBeNull();
 
     const activeTimer = await asUser.query(api.timer.getActive, {});
     expect(activeTimer?.activeTagId).toBeNull();
@@ -241,9 +241,9 @@ describe("Convex Backend Integration Tests (convex-test)", () => {
 
     const sessions = await asUser.query(api.sessions.list, {});
     expect(sessions).toHaveLength(1);
-    expect(sessions[0].sessionType).toBe("WORK");
-    expect(sessions[0].durationSeconds).toBe(1500);
-    expect(sessions[0].tagId).toBe("tag-study");
+    expect(sessions?.[0].sessionType).toBe("WORK");
+    expect(sessions?.[0].durationSeconds).toBe(1500);
+    expect(sessions?.[0].tagId).toBe("tag-study");
   });
 
   it("updates tagId when timer.pause is called with a new tag selection while PAUSED", async () => {
@@ -513,7 +513,7 @@ describe("Convex Backend Integration Tests (convex-test)", () => {
       currentCycle: 1,
       clientActionAtMs: first.updatedAtMs - 10_000,
     });
-    expect(staleReset.applied).toBe(false);
+    expect(staleReset?.applied).toBe(false);
 
     const session = await asUser.mutation(api.sessions.record, {
       tagId: "tag-does-not-exist",
@@ -545,7 +545,7 @@ describe("Convex Backend Integration Tests (convex-test)", () => {
     });
     await asUser.mutation(api.tags.remove, { id: "tag-custom-timer" });
     const activeAfter = await asUser.query(api.timer.getActive, {});
-    expect(activeAfter?.tagId).toBeUndefined();
+    expect(activeAfter?.activeTagId).toBeNull();
     expect(activeAfter!.updatedAtMs).toBeGreaterThanOrEqual(started.updatedAtMs);
   });
 

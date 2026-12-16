@@ -101,8 +101,8 @@ describe.each([
     name: 'useSessionsData',
     useTargetHook: useSessionsData as (
       props: Parameters<typeof useSessionsData>[0]
-    ) => { items: unknown[] },
-    selectItems: (res: ReturnType<typeof useSessionsData>) => res.sessions,
+    ) => unknown,
+    selectItems: (res: unknown) => (res as ReturnType<typeof useSessionsData>).sessions,
     getMock: () => mockSessionsGetAll,
     staleItem: staleSession,
     cloudItem: cloudSession,
@@ -112,8 +112,8 @@ describe.each([
     name: 'useCoffeeData',
     useTargetHook: useCoffeeData as (
       props: Parameters<typeof useCoffeeData>[0]
-    ) => { items: unknown[] },
-    selectItems: (res: ReturnType<typeof useCoffeeData>) => res.coffeeCups,
+    ) => unknown,
+    selectItems: (res: unknown) => (res as ReturnType<typeof useCoffeeData>).coffeeCups,
     getMock: () => mockCoffeeGetAll,
     staleItem: staleCup,
     cloudItem: cloudCup,
@@ -362,7 +362,7 @@ describe('usePushSubscriptionSync VAPID key loading-window handling', () => {
       isConvexConnected: true,
       notificationsEnabled: true,
       settingsRef,
-      vapidPublicKey: undefined,
+      vapidPublicKey: undefined as string | null | undefined,
       registerPushSubscription,
     });
 

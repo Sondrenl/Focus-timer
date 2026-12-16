@@ -127,7 +127,7 @@ describe("Security Hardening & Input Validation", () => {
     // Verify session was NOT deleted from sessions table
     const sessions = await asUser.query(api.sessions.list, {});
     expect(sessions).toHaveLength(1);
-    expect(sessions[0].id).toBe(session.id);
+    expect(sessions?.[0].id).toBe(session.id);
   });
 
   it("validates profile and settings bounds", async () => {

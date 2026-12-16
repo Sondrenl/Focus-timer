@@ -718,6 +718,7 @@ describe('CloudSyncCard & ProfileSummaryCard timeout/offline guards', () => {
   const baseAuth = {
     isAuthenticated: false,
     user: null,
+    token: null,
     isSyncing: false,
     lastSyncedAt: null,
     syncError: null,
@@ -793,6 +794,7 @@ describe('CloudSyncCard & ProfileSummaryCard timeout/offline guards', () => {
           displayName: 'Focus Practitioner',
           avatarEmoji: '',
           dailyGoalMinutes: 120,
+          createdAt: '2026-01-01T00:00:00.000Z',
         },
         updateProfile: noopAsync,
         sessions: [],

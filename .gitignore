@@ -38,6 +38,8 @@ Thumbs.db
 *.sw?
 
 # Agent and temporary files
-.agents/
 .gemini/
-skills/
+/skills/
+.agents/skills/convex/
+.agents/skills/convex-*/
+
