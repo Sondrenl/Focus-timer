@@ -213,11 +213,12 @@ describe("Guest Repositories, Serialization & Backup Export", () => {
       };
 
       const exported = sanitizeProfileForExport(fullProfile);
-      expect(exported.displayName).toBe("Focus Fanatic");
-      expect(exported.avatarEmoji).toBe("🧠");
-      expect(exported.dailyGoalMinutes).toBe(180);
-      expect(exported.email).toBeUndefined();
-      expect(exported.avatarUrl).toBeUndefined();
+      expect(exported).toBeDefined();
+      expect(exported?.displayName).toBe("Focus Fanatic");
+      expect(exported?.avatarEmoji).toBe("🧠");
+      expect(exported?.dailyGoalMinutes).toBe(180);
+      expect(exported && "email" in exported).toBe(false);
+      expect(exported && "avatarUrl" in exported).toBe(false);
     });
 
     it("exportBackup() does not leak email or avatarUrl in exported backup data", () => {
@@ -495,6 +496,7 @@ describe("Guest Repositories, Serialization & Backup Export", () => {
             isConvexConnected: false,
             convexUser: undefined,
             convexCoffee: undefined,
+            convexCoffeeToday: undefined,
             convexSessions: undefined,
             vapidPublicKey: undefined,
             devicePushStatus: undefined,
@@ -525,6 +527,7 @@ describe("Guest Repositories, Serialization & Backup Export", () => {
         isConvexConnected: false,
         convexUser: undefined,
         convexCoffee: undefined,
+        convexCoffeeToday: undefined,
         convexSessions: undefined,
         vapidPublicKey: undefined,
         devicePushStatus: undefined,

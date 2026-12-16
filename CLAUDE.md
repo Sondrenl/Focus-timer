@@ -1,3 +1,5 @@
+Read and follow @AGENTS.md for all project principles, invariants, verification gates, and deployment boundaries.
+
 <!-- convex-ai-start -->
 
 This project uses [Convex](https://convex.dev) as its backend.
@@ -11,3 +13,4 @@ Convex agent skills for common tasks can be installed by running
 `npx convex ai-files install`.
 
 <!-- convex-ai-end -->
+

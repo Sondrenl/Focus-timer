@@ -11,7 +11,17 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "typecheck:app": "tsc -b",
+    "typecheck:convex": "tsc -p convex/tsconfig.json --noEmit",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
+    "typecheck": "npm run typecheck:app && npm run typecheck:convex && npm run typecheck:tests",
+    "lint": "biome lint --diagnostic-level=error .",
+    "lint:all": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "deadcode": "knip",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build"
   },
   "dependencies": {
     "@convex-dev/auth": "^2.1.0",
@@ -25,6 +35,7 @@
     "web-push": "^4.0.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@edge-runtime/vm": "^5.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/canvas-confetti": "^1.9.0",
@@ -36,6 +47,7 @@
     "concurrently": "^10.0.7",
     "convex-test": "^0.0.75",
     "jose": "^6.2.18",
+    "knip": "^6.56.2",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.3.8",

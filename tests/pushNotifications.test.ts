@@ -401,7 +401,7 @@ describe("Web Push Backend & Declarative Push", () => {
 
     const sessions = await asUser.query(api.sessions.list, {});
     expect(sessions).toHaveLength(1);
-    expect(sessions[0].sessionType).toBe("SHORT_BREAK");
+    expect(sessions?.[0].sessionType).toBe("SHORT_BREAK");
 
     const scheduled = await t.run(async (ctx) => {
       return await ctx.db.system.query("_scheduled_functions").collect();
