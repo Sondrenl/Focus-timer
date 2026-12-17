@@ -186,29 +186,64 @@ export const getVapidPublicKey = query({
 });
 
 export const getDeviceSubscriptionStatus = query({
-  args: { deviceId: v.string() },
+  args: {
+    deviceId: v.string(),
+    endpoint: v.optional(v.string()),
+  },
   returns: v.object({
     registered: v.boolean(),
     updatedAt: v.union(v.string(), v.null()),
+    endpointRegisteredForUser: v.boolean(),
+    checkedEndpoint: v.union(v.string(), v.null()),
+    otherDeviceCount: v.number(),
   }),
   handler: async (ctx, args) => {
+    const trimmed = args.endpoint?.trim() || null;
+    const validEndpoint = trimmed && trimmed.length <= 2048 ? trimmed : null;
+
     const user = await getAuthenticatedUser(ctx);
     if (!user) {
-      return { registered: false, updatedAt: null };
+      return {
+        registered: false,
+        updatedAt: null,
+        endpointRegisteredForUser: false,
+        checkedEndpoint: null,
+        otherDeviceCount: 0,
+      };
     }
     if (!args.deviceId || args.deviceId.length > 128 || !/^[a-zA-Z0-9_.-]+$/.test(args.deviceId)) {
-      return { registered: false, updatedAt: null };
+      return {
+        registered: false,
+        updatedAt: null,
+        endpointRegisteredForUser: false,
+        checkedEndpoint: null,
+        otherDeviceCount: 0,
+      };
     }
-    const existing = await ctx.db
+
+    const allUserSubs = await ctx.db
       .query("push_subscriptions")
-      .withIndex("by_user_device", (q) =>
-        q.eq("userId", user._id).eq("deviceId", args.deviceId)
-      )
-      .first();
+      .withIndex("by_user_device", (q) => q.eq("userId", user._id))
+      .take(50);
+
+    const matchingDeviceSub = allUserSubs.find((s) => s.deviceId === args.deviceId) ?? null;
+    const matchingEndpointSub = validEndpoint
+      ? allUserSubs.find((s) => s.endpoint === validEndpoint) ?? null
+      : null;
+
+    const otherDeviceIds = new Set<string>();
+    for (const sub of allUserSubs) {
+      if (sub.deviceId !== args.deviceId && !(validEndpoint && sub.endpoint === validEndpoint)) {
+        otherDeviceIds.add(sub.deviceId);
+      }
+    }
 
     return {
-      registered: Boolean(existing),
-      updatedAt: existing?.updatedAt ?? null,
+      registered: Boolean(matchingDeviceSub),
+      updatedAt: matchingDeviceSub?.updatedAt ?? null,
+      endpointRegisteredForUser: Boolean(matchingEndpointSub),
+      checkedEndpoint: validEndpoint,
+      otherDeviceCount: otherDeviceIds.size,
     };
   },
 });
@@ -409,26 +444,36 @@ export const rotateSubscription = internalMutation({
 });
 
 export const unregister = mutation({
-  args: { deviceId: v.string() },
+  args: {
+    deviceId: v.string(),
+    endpoint: v.optional(v.string()),
+  },
   returns: v.boolean(),
   handler: async (ctx, args) => {
     const user = await requireUser(ctx);
     validateDeviceId(args.deviceId);
 
-    const subscriptions = await ctx.db
+    const trimmedEndpoint = args.endpoint?.trim();
+    const validEndpoint =
+      trimmedEndpoint && trimmedEndpoint.length <= 2048 ? trimmedEndpoint : null;
+
+    const allUserSubs = await ctx.db
       .query("push_subscriptions")
-      .withIndex("by_user_device", (q) =>
-        q.eq("userId", user._id).eq("deviceId", args.deviceId)
-      )
+      .withIndex("by_user_device", (q) => q.eq("userId", user._id))
       .take(50);
 
-    if (subscriptions.length > 0) {
-      for (const sub of subscriptions) {
+    let deletedCount = 0;
+    for (const sub of allUserSubs) {
+      if (
+        sub.deviceId === args.deviceId ||
+        (validEndpoint !== null && sub.endpoint === validEndpoint)
+      ) {
         await ctx.db.delete(sub._id);
+        deletedCount++;
       }
-      return true;
     }
-    return false;
+
+    return deletedCount > 0;
   },
 });
 

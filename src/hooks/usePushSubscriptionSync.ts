@@ -25,8 +25,13 @@ interface UsePushSubscriptionSyncParams {
   settingsRef: MutableRefObject<UserSettings>;
   vapidPublicKey?: string | null;
   isServerSubscriptionRegistered?: boolean;
+  browserPushEndpoint?: string | null;
+  isEndpointRegisteredForUser?: boolean;
+  checkedServerEndpoint?: string | null;
+  onAdoptExistingSubscription?: () => void;
+  onBrowserPushEndpointChange?: (endpoint: string | null) => void;
   registerPushSubscription: (args: PushRegisterPayload) => Promise<unknown>;
-  unregisterPushSubscription?: (args: { deviceId: string }) => Promise<unknown>;
+  unregisterPushSubscription?: (args: { deviceId: string; endpoint?: string }) => Promise<unknown>;
 }
 
 export function usePushSubscriptionSync({
@@ -40,21 +45,39 @@ export function usePushSubscriptionSync({
   settingsRef,
   vapidPublicKey,
   isServerSubscriptionRegistered,
+  browserPushEndpoint = null,
+  isEndpointRegisteredForUser,
+  checkedServerEndpoint,
+  onAdoptExistingSubscription,
+  onBrowserPushEndpointChange,
   registerPushSubscription,
   unregisterPushSubscription,
 }: UsePushSubscriptionSyncParams) {
   const [pushStatus, setPushStatus] = useState<PushSubscriptionStatus>(() =>
     notificationService.getPushStatus()
   );
+  const [pendingUnregisterEndpoint, setPendingUnregisterEndpoint] = useState<string | null>(null);
+  const pendingUnregisterEndpointRef = useRef<string | null>(pendingUnregisterEndpoint);
+  pendingUnregisterEndpointRef.current = pendingUnregisterEndpoint;
   const lastSyncedAtRef = useRef<number>(0);
   const lastPruneRecoveryAtRef = useRef<number>(0);
   const lastUnsubReconcileAtRef = useRef<number>(0);
+  const lastOrphanCleanupAtRef = useRef<number>(0);
+  const lastOrphanCleanupTargetRef = useRef<string | null>(null);
   const unsubReconcileInFlightRef = useRef<boolean>(false);
   const prevConnectedRef = useRef<boolean>(isConvexConnected);
   const isConvexConnectedRef = useRef<boolean>(isConvexConnected);
   isConvexConnectedRef.current = isConvexConnected;
   const isServerRegisteredRef = useRef<boolean | undefined>(isServerSubscriptionRegistered);
   isServerRegisteredRef.current = isServerSubscriptionRegistered;
+  const onAdoptExistingSubscriptionRef = useRef(onAdoptExistingSubscription);
+  onAdoptExistingSubscriptionRef.current = onAdoptExistingSubscription;
+  const onBrowserPushEndpointChangeRef = useRef(onBrowserPushEndpointChange);
+  onBrowserPushEndpointChangeRef.current = onBrowserPushEndpointChange;
+  const prevNotificationsEnabledRef = useRef<boolean>(notificationsEnabled);
+  const prevUserIdRef = useRef<string | null>(currentUserId);
+  const disabledInSessionRef = useRef<boolean>(false);
+  const adoptedUserEndpointRef = useRef<string | null>(null);
   const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryAttemptRef = useRef<number>(0);
   const isMountedRef = useRef<boolean>(true);
@@ -309,6 +332,46 @@ export function usePushSubscriptionSync({
     performSync,
   ]);
 
+  const unsubscribePushSubscription = useCallback(async () => {
+    clearScheduledRetry();
+    retryAttemptRef.current = 0;
+    lastSyncedAtRef.current = 0;
+    disabledInSessionRef.current = true;
+    adoptedUserEndpointRef.current = null;
+    unsubReconcileInFlightRef.current = true;
+    let serverUnregisterFailed = false;
+    let failedEndpoint: string | null = null;
+
+    try {
+      await notificationService.unsubscribePush(
+        isAuthOperationalRef.current && unregisterPushSubscription
+          ? async (endpoint) => {
+              try {
+                await unregisterPushSubscription({
+                  deviceId: DEVICE_ID,
+                  ...(endpoint ? { endpoint } : {}),
+                });
+              } catch {
+                serverUnregisterFailed = true;
+                failedEndpoint = endpoint ?? null;
+              }
+            }
+          : undefined
+      );
+      if (isMountedRef.current) {
+        if (serverUnregisterFailed && failedEndpoint) {
+          lastUnsubReconcileAtRef.current = Date.now();
+          setPendingUnregisterEndpoint(failedEndpoint);
+        } else {
+          setPendingUnregisterEndpoint(null);
+        }
+        onBrowserPushEndpointChangeRef.current?.(null);
+      }
+    } finally {
+      unsubReconcileInFlightRef.current = false;
+    }
+  }, [clearScheduledRetry, notificationService, unregisterPushSubscription]);
+
   // Register/refresh Web Push subscription when authenticated + notifications enabled
   useEffect(() => {
     if (!isAuthOperational || !notificationsEnabled || isLoggingOutRef?.current) {
@@ -345,21 +408,49 @@ export function usePushSubscriptionSync({
     performSync,
   ]);
 
-  // Reconcile server-side unsubscribe after reconnect if notifications were disabled
-  // or browser permission was revoked while offline
+  // Track user transitions and authenticated manual disable events so 2B never re-adopts after a toggle OFF
+  useEffect(() => {
+    const switchedUser =
+      prevUserIdRef.current !== null &&
+      currentUserId !== null &&
+      prevUserIdRef.current !== currentUserId;
+    if (!isAuthOperational || switchedUser) {
+      disabledInSessionRef.current = false;
+      adoptedUserEndpointRef.current = null;
+      setPendingUnregisterEndpoint(null);
+    }
+    if (!isAuthOperational || currentUserId !== null) {
+      prevUserIdRef.current = currentUserId;
+    }
+
+    if (notificationsEnabled) {
+      setPendingUnregisterEndpoint(null);
+    } else if (
+      isAuthOperational &&
+      prevNotificationsEnabledRef.current &&
+      settingsRepository.hasExplicitNotificationsPreference()
+    ) {
+      disabledInSessionRef.current = true;
+      adoptedUserEndpointRef.current = null;
+    }
+    prevNotificationsEnabledRef.current = notificationsEnabled;
+  }, [isAuthOperational, currentUserId, notificationsEnabled]);
+
+  // Reconcile server-side unsubscribe after reconnect if notifications were disabled,
+  // browser permission was revoked while offline, or a prior endpoint unregister failed transiently
   useEffect(() => {
     const shouldBeUnsubscribed =
       !notificationsEnabled || notificationService.getPermissionState() === 'denied';
-    if (!shouldBeUnsubscribed || isServerSubscriptionRegistered === false) {
+    const needsServerCleanup =
+      isServerSubscriptionRegistered === true || pendingUnregisterEndpoint !== null;
+    if (!shouldBeUnsubscribed || !needsServerCleanup) {
       lastUnsubReconcileAtRef.current = 0;
       return;
     }
-    if (
-      !isAuthOperational ||
-      !isConvexConnected ||
-      isLoggingOutRef?.current ||
-      isServerSubscriptionRegistered !== true
-    ) {
+    if (!isAuthOperational || !isConvexConnected || isLoggingOutRef?.current) {
+      if (!isConvexConnected) {
+        lastUnsubReconcileAtRef.current = 0;
+      }
       return;
     }
     const now = Date.now();
@@ -372,26 +463,46 @@ export function usePushSubscriptionSync({
     const timeoutId = setTimeout(() => {
       const stillShouldBeUnsubscribed =
         !isNotificationsEnabledLive() || notificationService.getPermissionState() === 'denied';
+      const activePendingEndpoint = pendingUnregisterEndpointRef.current;
+      const stillNeedsCleanup =
+        isServerRegisteredRef.current === true || activePendingEndpoint !== null;
       if (
         !stillShouldBeUnsubscribed ||
         !isConvexConnectedRef.current ||
         isLoggingOutRef?.current ||
-        isServerRegisteredRef.current !== true ||
+        !stillNeedsCleanup ||
         unsubReconcileInFlightRef.current
       ) {
         return;
       }
       unsubReconcileInFlightRef.current = true;
       lastUnsubReconcileAtRef.current = Date.now();
+      let serverUnregisterFailed = false;
       void notificationService
         .unsubscribePush(
           unregisterPushSubscription
-            ? () => unregisterPushSubscription({ deviceId: DEVICE_ID })
+            ? async (endpoint) => {
+                const resolvedEndpoint = endpoint ?? activePendingEndpoint ?? undefined;
+                try {
+                  await unregisterPushSubscription({
+                    deviceId: DEVICE_ID,
+                    ...(resolvedEndpoint ? { endpoint: resolvedEndpoint } : {}),
+                  });
+                } catch {
+                  serverUnregisterFailed = true;
+                }
+              }
             : undefined
         )
         .then(() => {
           if (notificationService.getPermissionState() === 'denied') {
             notificationService.resetPushStatus('permission_denied');
+          }
+          if (isMountedRef.current) {
+            if (!serverUnregisterFailed) {
+              setPendingUnregisterEndpoint(null);
+            }
+            onBrowserPushEndpointChangeRef.current?.(null);
           }
         })
         .finally(() => {
@@ -408,6 +519,207 @@ export function usePushSubscriptionSync({
     isLoggingOutRef,
     notificationsEnabled,
     isServerSubscriptionRegistered,
+    pendingUnregisterEndpoint,
+    isNotificationsEnabledLive,
+    unregisterPushSubscription,
+    notificationService,
+  ]);
+
+  // 2B orphaned browser subscription reconciliation when local notificationsEnabled is false:
+  // adopt & migrate if Convex confirms the browser endpoint belongs to the signed-in user
+  // after cleared/evicted storage; otherwise clean up orphaned browser/server subscriptions.
+  useEffect(() => {
+    if (!isConvexConnected) {
+      lastOrphanCleanupAtRef.current = 0;
+    }
+    if (
+      !isAuthOperational ||
+      !isConvexConnected ||
+      !currentUserId ||
+      isLoggingOutRef?.current ||
+      notificationsEnabled ||
+      pendingUnregisterEndpoint !== null ||
+      !browserPushEndpoint
+    ) {
+      return;
+    }
+    if (
+      checkedServerEndpoint !== browserPushEndpoint ||
+      isEndpointRegisteredForUser === undefined
+    ) {
+      return;
+    }
+
+    const adoptionKey = `${currentUserId}:${browserPushEndpoint}`;
+    if (lastOrphanCleanupTargetRef.current !== adoptionKey) {
+      lastOrphanCleanupTargetRef.current = adoptionKey;
+      lastOrphanCleanupAtRef.current = 0;
+    }
+    if (adoptedUserEndpointRef.current === adoptionKey) {
+      return;
+    }
+
+    let cancelled = false;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleOrphanCleanup = (delayMs: number) => {
+      if (timeoutId !== null) return;
+      if (
+        lastOrphanCleanupAtRef.current > 0 &&
+        Date.now() - lastOrphanCleanupAtRef.current < SERVER_PRUNE_RECOVERY_COOLDOWN_MS
+      ) {
+        return;
+      }
+      timeoutId = setTimeout(() => {
+        timeoutId = null;
+        void (async () => {
+          if (
+            cancelled ||
+            !isAuthOperationalRef.current ||
+            !isConvexConnectedRef.current ||
+            isLoggingOutRef?.current ||
+            isNotificationsEnabledLive() ||
+            unsubReconcileInFlightRef.current
+          ) {
+            return;
+          }
+          const liveSub = await notificationService.getExistingPushSubscription();
+          if (cancelled) return;
+          if (liveSub?.endpoint && liveSub.endpoint !== browserPushEndpoint) {
+            if (isMountedRef.current) {
+              lastOrphanCleanupAtRef.current = 0;
+              onBrowserPushEndpointChangeRef.current?.(liveSub.endpoint);
+            }
+            return;
+          }
+          if (
+            !isAuthOperationalRef.current ||
+            !isConvexConnectedRef.current ||
+            isLoggingOutRef?.current ||
+            isNotificationsEnabledLive() ||
+            unsubReconcileInFlightRef.current
+          ) {
+            return;
+          }
+          const shouldUnregisterServer =
+            isServerRegisteredRef.current === true || isEndpointRegisteredForUser === true;
+          let serverUnregisterFailed = false;
+          const runServerUnregister = async (endpoint?: string) => {
+            if (!shouldUnregisterServer || !unregisterPushSubscription) return;
+            try {
+              await unregisterPushSubscription({
+                deviceId: DEVICE_ID,
+                ...(endpoint ? { endpoint } : {}),
+              });
+            } catch {
+              serverUnregisterFailed = true;
+            }
+          };
+
+          unsubReconcileInFlightRef.current = true;
+          try {
+            if (!liveSub?.endpoint) {
+              if (shouldUnregisterServer && unregisterPushSubscription) {
+                await runServerUnregister(browserPushEndpoint);
+              }
+            } else {
+              await notificationService.unsubscribePush(
+                shouldUnregisterServer && unregisterPushSubscription
+                  ? (endpoint) => runServerUnregister(endpoint ?? liveSub.endpoint)
+                  : undefined
+              );
+              if (notificationService.getPermissionState() === 'denied') {
+                notificationService.resetPushStatus('permission_denied');
+              }
+            }
+
+            if (isMountedRef.current) {
+              if (serverUnregisterFailed) {
+                const now = Date.now();
+                lastOrphanCleanupAtRef.current = now;
+                lastUnsubReconcileAtRef.current = now;
+                setPendingUnregisterEndpoint(liveSub?.endpoint ?? browserPushEndpoint);
+              } else {
+                lastOrphanCleanupAtRef.current = 0;
+                setPendingUnregisterEndpoint(null);
+              }
+              onBrowserPushEndpointChangeRef.current?.(null);
+            }
+          } finally {
+            unsubReconcileInFlightRef.current = false;
+          }
+        })();
+      }, delayMs);
+    };
+
+    const canAdoptCandidate =
+      isEndpointRegisteredForUser === true &&
+      !disabledInSessionRef.current &&
+      !settingsRepository.hasExplicitNotificationsPreference() &&
+      notificationService.getPermissionState() === 'granted' &&
+      Boolean(onAdoptExistingSubscriptionRef.current);
+
+    if (canAdoptCandidate) {
+      void (async () => {
+        const liveSub = await notificationService.getExistingPushSubscription();
+        if (
+          cancelled ||
+          !isAuthOperationalRef.current ||
+          !isConvexConnectedRef.current ||
+          isLoggingOutRef?.current ||
+          isNotificationsEnabledLive() ||
+          disabledInSessionRef.current ||
+          settingsRepository.hasExplicitNotificationsPreference()
+        ) {
+          return;
+        }
+        if (!liveSub?.endpoint) {
+          if (isMountedRef.current) {
+            onBrowserPushEndpointChangeRef.current?.(null);
+          }
+          return;
+        }
+        if (liveSub.endpoint !== browserPushEndpoint) {
+          if (isMountedRef.current) {
+            lastOrphanCleanupAtRef.current = 0;
+            onBrowserPushEndpointChangeRef.current?.(liveSub.endpoint);
+          }
+          return;
+        }
+        const isExpired =
+          typeof liveSub.expirationTime === 'number' && liveSub.expirationTime <= Date.now();
+        if (isExpired || notificationService.getPermissionState() !== 'granted') {
+          scheduleOrphanCleanup(0);
+          return;
+        }
+        adoptedUserEndpointRef.current = adoptionKey;
+        onAdoptExistingSubscriptionRef.current?.();
+      })();
+    } else {
+      const delayMs =
+        disabledInSessionRef.current || settingsRepository.hasExplicitNotificationsPreference()
+          ? UNSUB_RECONCILE_DEBOUNCE_MS
+          : 0;
+      scheduleOrphanCleanup(delayMs);
+    }
+
+    return () => {
+      cancelled = true;
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+    };
+  }, [
+    isAuthOperational,
+    isConvexConnected,
+    isLoggingOutRef,
+    currentUserId,
+    notificationsEnabled,
+    pendingUnregisterEndpoint,
+    browserPushEndpoint,
+    checkedServerEndpoint,
+    isEndpointRegisteredForUser,
     isNotificationsEnabledLive,
     unregisterPushSubscription,
     notificationService,
@@ -544,5 +856,6 @@ export function usePushSubscriptionSync({
   return {
     pushStatus,
     syncPushSubscription,
+    unsubscribePushSubscription,
   };
 }
