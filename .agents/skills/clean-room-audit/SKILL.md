@@ -1,10 +1,10 @@
 ---
 name: clean-room-audit
 description: >-
-  Use selectively when reviewing high-risk or high-blast-radius changes (auth,
-  tenancy, input validation, timer scheduling/sync, guest/cloud hydration,
-  Cloudflare Worker/CSP, or large refactors) with a fresh, unbiased read-only
-  subagent. Skip for small, low-risk edits.
+  Run after implementing high-risk changes (auth, tenancy, validation,
+  push/timer sync, guest/cloud hydration, Worker/CSP, or multi-file
+  concurrency fixes) before claiming done, using a fresh read-only subagent.
+  Skip for small, low-risk edits.
 ---
 
 # Clean-Room Audit

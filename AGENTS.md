@@ -31,6 +31,8 @@ Run `npm run check` before claiming any change is complete. **It runs completely
 
 Automated checks do **not** cover visual layout, mobile touch/swipe UX, real Web Audio, or live push delivery. On UI or browser-API changes, state clearly what was and was not verified in a browser.
 
+For high-risk changes (auth/tenancy, push/timer sync, guest/cloud hydration, Worker/CSP, or multi-file concurrency fixes), also run the `clean-room-audit` skill before claiming completion; skip it for low-risk edits.
+
 ## Ask First (Escalation Boundaries)
 
 Pause and confirm with the user before:
