@@ -221,6 +221,7 @@ export interface AuthProfileContextValue {
   convexSync: ReturnType<typeof useConvexSync>;
   pushStatus: PushSubscriptionStatus;
   syncPushSubscription: () => Promise<{ ok: boolean; status: PushSubscriptionStatus; reason?: string }>;
+  unsubscribePushSubscription: () => Promise<void>;
   prefetchViewData: (view: 'timer' | 'coffee' | 'tags' | 'stats' | 'settings' | 'profile') => void;
 }
 
@@ -252,6 +253,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [hasRequestedCoffee, setHasRequestedCoffee] = useState<boolean>(false);
   const [hasRequestedCoffeeToday, setHasRequestedCoffeeToday] = useState<boolean>(false);
   const [hasRequestedVapidKey, setHasRequestedVapidKey] = useState<boolean>(false);
+  const [browserPushEndpoint, setBrowserPushEndpoint] = useState<string | null>(null);
 
   const isAuthenticated =
     !isLoggingOut && isConvexAuthAuthenticated && !isConvexAuthLoading;
@@ -313,6 +315,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     loadCoffeeToday,
     todayKey,
     loadVapidPublicKey,
+    browserPushEndpoint,
   });
   const {
     isConvexConfigured,
@@ -483,6 +486,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       });
 
       if (options.wipeCaches) {
+        setBrowserPushEndpoint(null);
         setCachedSnapshot(null);
         setExpectedCloudUserId(null);
         const { cleanProfile, cleanSettings } = await clearAccountLocalCaches();
@@ -511,13 +515,17 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
       await notificationService.unsubscribePush(
         canCallRemote
-          ? () =>
+          ? (endpoint) =>
               withTimeout(
-                convexMutations.unregisterPushSubscription({ deviceId: DEVICE_ID }),
+                convexMutations.unregisterPushSubscription({
+                  deviceId: DEVICE_ID,
+                  ...(endpoint ? { endpoint } : {}),
+                }),
                 LOGOUT_REMOTE_TIMEOUT_MS
               )
           : undefined
       );
+      setBrowserPushEndpoint(null);
 
       if (isConvexConfigured) {
         try {
@@ -586,21 +594,18 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, [isConvexConfigured, startGoogleSignIn]);
 
-  // Initial local profile/settings load with cancellation + authEpoch guard
+  // Initial local profile load with cancellation + authEpoch guard
+  // (localSettings is already initialized synchronously via settingsRepository.getSync())
   useEffect(() => {
     let cancelled = false;
     const startEpoch = authEpochRef.current;
 
     async function init() {
-      const [loadedProfile, loadedSettings] = await Promise.all([
-        profileRepository.get(),
-        settingsRepository.get(),
-      ]);
+      const loadedProfile = await profileRepository.get();
 
       if (cancelled || authEpochRef.current !== startEpoch) return;
 
       setLocalProfile(loadedProfile);
-      setLocalSettings(loadedSettings);
     }
 
     void init();
@@ -652,10 +657,10 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     resetLocalAuthUi,
   ]);
 
-  // Storage listener for cross-tab settings/profile changes
+  // Storage listener for cross-tab settings/profile changes (including storage clear)
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'pomodor:settings_v1' && e.newValue) {
+      if (e.key === null || e.key === 'pomodor:settings_v1') {
         setLocalSettings(settingsRepository.getSync());
       } else if (e.key === 'pomodor:profile_v1' && e.newValue) {
         void profileRepository.get().then((p) => setLocalProfile(p));
@@ -672,6 +677,124 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
     };
   }, []);
+
+  const setLocalNotificationsEnabled = useCallback((enabled: boolean) => {
+    if (isLoggingOutRef.current) return;
+    const currentLocal = settingsRepository.getSync();
+    if (
+      currentLocal.notificationsEnabled === enabled &&
+      settingsRef.current.notificationsEnabled === enabled
+    ) {
+      return;
+    }
+
+    const updatedLocal = {
+      ...currentLocal,
+      notificationsEnabled: enabled,
+    };
+    settingsRef.current = {
+      ...settingsRef.current,
+      notificationsEnabled: enabled,
+    };
+    setLocalSettings(updatedLocal);
+    settingsRepository.markNotificationsPreferenceExplicit();
+    void settingsRepository.save(updatedLocal);
+  }, []);
+
+  // Reconcile local notificationsEnabled if browser Notification.permission is revoked or reset
+  useEffect(() => {
+    if (typeof window === 'undefined' || !localSettings.notificationsEnabled) return;
+
+    let cancelled = false;
+    let statusObj: PermissionStatus | null = null;
+
+    const reconcilePermission = () => {
+      if (cancelled || !settingsRef.current.notificationsEnabled) return;
+      if (notificationService.getPermissionState() !== 'granted') {
+        setLocalNotificationsEnabled(false);
+      }
+    };
+
+    reconcilePermission();
+
+    if (navigator?.permissions && typeof navigator.permissions.query === 'function') {
+      navigator.permissions
+        .query({ name: 'notifications' as PermissionName })
+        .then((permStatus) => {
+          if (cancelled) return;
+          statusObj = permStatus;
+          permStatus.addEventListener?.('change', reconcilePermission);
+        })
+        .catch(() => {});
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        reconcilePermission();
+      }
+    };
+
+    window.addEventListener('focus', reconcilePermission);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      cancelled = true;
+      statusObj?.removeEventListener?.('change', reconcilePermission);
+      window.removeEventListener('focus', reconcilePermission);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
+  }, [localSettings.notificationsEnabled, setLocalNotificationsEnabled]);
+
+  const activeUserId = convexUser?.id ?? null;
+
+  // Inspect existing browser PushSubscription (without registering SW) when notificationsEnabled is false
+  useEffect(() => {
+    if (
+      !isConvexConfigured ||
+      !isAuthenticated ||
+      !activeUserId ||
+      isLoggingOut ||
+      localSettings.notificationsEnabled ||
+      !notificationService.isPushSupported()
+    ) {
+      setBrowserPushEndpoint(null);
+      return;
+    }
+
+    let cancelled = false;
+    const inspectSubscription = () => {
+      void notificationService
+        .getExistingPushSubscription()
+        .then((sub) => {
+          if (!cancelled) {
+            setBrowserPushEndpoint(sub?.endpoint || null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setBrowserPushEndpoint(null);
+          }
+        });
+    };
+
+    inspectSubscription();
+    const unsubscribeResync = notificationService.subscribePushResyncRequested(inspectSubscription);
+
+    return () => {
+      cancelled = true;
+      unsubscribeResync();
+    };
+  }, [
+    isConvexConfigured,
+    isAuthenticated,
+    activeUserId,
+    isLoggingOut,
+    localSettings.notificationsEnabled,
+  ]);
 
   // Surface any post-redirect OAuth flow errors from @convex-dev/auth
   useEffect(() => {
@@ -771,6 +894,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
             notificationsEnabled: newValues.notificationsEnabled,
           };
           setLocalSettings(updatedLocal);
+          settingsRepository.markNotificationsPreferenceExplicit();
           await settingsRepository.save(updatedLocal);
         }
 
@@ -790,11 +914,39 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       };
       settingsRef.current = merged;
       setLocalSettings(merged);
+      if (newValues.notificationsEnabled !== undefined) {
+        settingsRepository.markNotificationsPreferenceExplicit();
+      }
       await settingsRepository.save(merged);
       markGuestDataModified();
     },
     [isConvexConfigured, isAuthenticated, convexMutations]
   );
+
+  const handleAdoptExistingSubscription = useCallback(() => {
+    setLocalNotificationsEnabled(true);
+  }, [setLocalNotificationsEnabled]);
+
+  const { pushStatus, syncPushSubscription, unsubscribePushSubscription } =
+    usePushSubscriptionSync({
+      notificationService,
+      isConvexConfigured,
+      isAuthenticated,
+      isConvexConnected,
+      currentUserId: convexUser?.id ?? null,
+      isLoggingOutRef,
+      notificationsEnabled: settings.notificationsEnabled,
+      settingsRef,
+      vapidPublicKey,
+      isServerSubscriptionRegistered: devicePushStatus?.registered,
+      browserPushEndpoint,
+      isEndpointRegisteredForUser: devicePushStatus?.endpointRegisteredForUser,
+      checkedServerEndpoint: devicePushStatus?.checkedEndpoint,
+      onAdoptExistingSubscription: handleAdoptExistingSubscription,
+      onBrowserPushEndpointChange: setBrowserPushEndpoint,
+      registerPushSubscription: convexMutations.registerPushSubscription,
+      unregisterPushSubscription: convexMutations.unregisterPushSubscription,
+    });
 
   const resetSettingsToDefaults = useCallback(async (): Promise<UserSettings> => {
     if (isCloudWriteBlockedRef.current) {
@@ -802,44 +954,18 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
 
     const defaultSettings = await settingsRepository.resetToDefaults();
+    settingsRef.current = {
+      ...settingsRef.current,
+      notificationsEnabled: defaultSettings.notificationsEnabled,
+    };
     setLocalSettings(defaultSettings);
-
-    const canCallRemote =
-      isConvexConfigured &&
-      isAuthenticated &&
-      !auth.isTokenExpired;
-
-    void notificationService.unsubscribePush(
-      canCallRemote
-        ? () => convexMutations.unregisterPushSubscription({ deviceId: DEVICE_ID })
-        : undefined
-    );
+    void unsubscribePushSubscription();
 
     if (isConvexConfigured && isAuthenticated) {
       await convexMutations.updateSettings(pickConvexSettings(defaultSettings));
     }
     return defaultSettings;
-  }, [
-    isConvexConfigured,
-    isAuthenticated,
-    auth.isTokenExpired,
-    convexMutations,
-  ]);
-
-  const { pushStatus, syncPushSubscription } = usePushSubscriptionSync({
-    notificationService,
-    isConvexConfigured,
-    isAuthenticated,
-    isConvexConnected,
-    currentUserId: convexUser?.id ?? null,
-    isLoggingOutRef,
-    notificationsEnabled: settings.notificationsEnabled,
-    settingsRef,
-    vapidPublicKey,
-    isServerSubscriptionRegistered: devicePushStatus?.registered,
-    registerPushSubscription: convexMutations.registerPushSubscription,
-    unregisterPushSubscription: convexMutations.unregisterPushSubscription,
-  });
+  }, [isConvexConfigured, isAuthenticated, convexMutations, unsubscribePushSubscription]);
 
   const value = useMemo<AuthProfileContextValue>(
     () => ({
@@ -865,6 +991,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       convexSync,
       pushStatus,
       syncPushSubscription,
+      unsubscribePushSubscription,
       prefetchViewData,
     }),
     [
@@ -888,6 +1015,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       convexSync,
       pushStatus,
       syncPushSubscription,
+      unsubscribePushSubscription,
       prefetchViewData,
     ]
   );

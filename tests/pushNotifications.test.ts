@@ -243,7 +243,13 @@ describe("Web Push Backend & Declarative Push", () => {
     const statusAfter = await asUser.query(api.push.getDeviceSubscriptionStatus, {
       deviceId: "android-pixel-1",
     });
-    expect(statusAfter).toEqual({ registered: false, updatedAt: null });
+    expect(statusAfter).toEqual({
+      registered: false,
+      updatedAt: null,
+      endpointRegisteredForUser: false,
+      checkedEndpoint: null,
+      otherDeviceCount: 0,
+    });
   });
 
   it("validates scheduleTestPush preconditions (VAPID key, subscriptions, 5s rate limit)", async () => {
@@ -977,5 +983,214 @@ describe("Web Push Backend & Declarative Push", () => {
     expect(result).toEqual({ sent: 0, pruned: 0 });
     const after = await t.query(internal.push.getPushDispatchContext, { userId });
     expect(after.subscriptions).toHaveLength(1);
+  });
+
+  it("checks user-scoped endpoint registration, excludes current/orphaned browser from otherDeviceCount, and isolates tenancy", async () => {
+    const t = createConvexTest();
+    const { userId: userAId, asUser: asUserA } = await createTestUser(t);
+    const { asUser: asUserB } = await createAuthenticatedTestUser(t, {
+      email: "other-push@example.com",
+      sub: "google-other-push-sub",
+      name: "Other Push User",
+    });
+
+    const orphanedEndpoint = "https://fcm.googleapis.com/fcm/send/orphaned-browser-tok";
+    await asUserA.mutation(api.push.register, {
+      deviceId: "old-device-id",
+      endpoint: orphanedEndpoint,
+      ...makeSyntheticSubKeys(0xa1),
+      isMobile: false,
+    });
+
+    // After storage clear, same browser has new deviceId but same PushManager endpoint
+    const orphanCheck = await asUserA.query(api.push.getDeviceSubscriptionStatus, {
+      deviceId: "new-device-id",
+      endpoint: orphanedEndpoint,
+    });
+    expect(orphanCheck).toEqual({
+      registered: false,
+      updatedAt: null,
+      endpointRegisteredForUser: true,
+      checkedEndpoint: orphanedEndpoint,
+      otherDeviceCount: 0,
+    });
+
+    // Register two genuinely separate devices for user A
+    await asUserA.mutation(api.push.register, {
+      deviceId: "iphone-device-2",
+      endpoint: "https://web.push.apple.com/iphone-2-tok",
+      ...makeSyntheticSubKeys(0xa2),
+      isMobile: true,
+    });
+    await asUserA.mutation(api.push.register, {
+      deviceId: "work-laptop-3",
+      endpoint: "https://fcm.googleapis.com/fcm/send/laptop-3-tok",
+      ...makeSyntheticSubKeys(0xa3),
+      isMobile: false,
+    });
+
+    // With orphaned endpoint checked, otherDeviceCount counts the 2 distinct other devices
+    const multiCheckWithOrphan = await asUserA.query(api.push.getDeviceSubscriptionStatus, {
+      deviceId: "new-device-id",
+      endpoint: orphanedEndpoint,
+    });
+    expect(multiCheckWithOrphan).toEqual({
+      registered: false,
+      updatedAt: null,
+      endpointRegisteredForUser: true,
+      checkedEndpoint: orphanedEndpoint,
+      otherDeviceCount: 2,
+    });
+
+    // Current registered device excludes itself and includes the remaining devices
+    const activePhoneCheck = await asUserA.query(api.push.getDeviceSubscriptionStatus, {
+      deviceId: "iphone-device-2",
+    });
+    expect(activePhoneCheck.registered).toBe(true);
+    expect(activePhoneCheck.endpointRegisteredForUser).toBe(false);
+    expect(activePhoneCheck.checkedEndpoint).toBeNull();
+    expect(activePhoneCheck.otherDeviceCount).toBe(2);
+
+    // Negative tenancy test: User B probing with User A's endpoint cannot detect or count it
+    const userBProbe = await asUserB.query(api.push.getDeviceSubscriptionStatus, {
+      deviceId: "user-b-device",
+      endpoint: orphanedEndpoint,
+    });
+    expect(userBProbe).toEqual({
+      registered: false,
+      updatedAt: null,
+      endpointRegisteredForUser: false,
+      checkedEndpoint: orphanedEndpoint,
+      otherDeviceCount: 0,
+    });
+
+    // Negative tenancy test: User B calling unregister with User A's endpoint does not delete User A's row
+    const userBDelete = await asUserB.mutation(api.push.unregister, {
+      deviceId: "user-b-device",
+      endpoint: orphanedEndpoint,
+    });
+    expect(userBDelete).toBe(false);
+    const stillOwnedByA = await t.query(internal.push.getPushDispatchContext, { userId: userAId });
+    expect(stillOwnedByA.subscriptions).toHaveLength(3);
+
+    // Caller-owned unregister by endpoint deletes the orphaned row even with a mismatched deviceId
+    const userADeleteOrphan = await asUserA.mutation(api.push.unregister, {
+      deviceId: "new-device-id",
+      endpoint: orphanedEndpoint,
+    });
+    expect(userADeleteOrphan).toBe(true);
+    const afterOrphanDelete = await t.query(internal.push.getPushDispatchContext, {
+      userId: userAId,
+    });
+    expect(afterOrphanDelete.subscriptions).toHaveLength(2);
+    expect(
+      afterOrphanDelete.subscriptions.some((s) => s.endpoint === orphanedEndpoint)
+    ).toBe(false);
+  });
+
+  it("returns checkedEndpoint: null when unauthenticated or given an invalid deviceId in getDeviceSubscriptionStatus", async () => {
+    const t = createConvexTest();
+    const { asUser } = await createTestUser(t);
+
+    const unauthStatus = await t.query(api.push.getDeviceSubscriptionStatus, {
+      deviceId: "dev-1",
+      endpoint: "https://fcm.googleapis.com/fcm/send/unauth",
+    });
+    expect(unauthStatus).toEqual({
+      registered: false,
+      updatedAt: null,
+      endpointRegisteredForUser: false,
+      checkedEndpoint: null,
+      otherDeviceCount: 0,
+    });
+
+    const invalidDeviceStatus = await asUser.query(api.push.getDeviceSubscriptionStatus, {
+      deviceId: "invalid device id!",
+      endpoint: "https://fcm.googleapis.com/fcm/send/invalid-dev-check",
+    });
+    expect(invalidDeviceStatus).toEqual({
+      registered: false,
+      updatedAt: null,
+      endpointRegisteredForUser: false,
+      checkedEndpoint: null,
+      otherDeviceCount: 0,
+    });
+  });
+
+  it("safely ignores oversized endpoints (>2048 chars) in getDeviceSubscriptionStatus and unregister", async () => {
+    const t = createConvexTest();
+    const { userId, asUser } = await createTestUser(t);
+    const oversizedEndpoint = `https://fcm.googleapis.com/fcm/send/${"a".repeat(2020)}`;
+    expect(oversizedEndpoint.length).toBeGreaterThan(2048);
+
+    await asUser.mutation(api.push.register, {
+      deviceId: "dev-primary",
+      endpoint: "https://fcm.googleapis.com/fcm/send/primary-tok",
+      ...makeSyntheticSubKeys(0xb1),
+      isMobile: false,
+    });
+    await asUser.mutation(api.push.register, {
+      deviceId: "dev-secondary",
+      endpoint: "https://web.push.apple.com/secondary-tok",
+      ...makeSyntheticSubKeys(0xb2),
+      isMobile: true,
+    });
+
+    const status = await asUser.query(api.push.getDeviceSubscriptionStatus, {
+      deviceId: "dev-primary",
+      endpoint: oversizedEndpoint,
+    });
+    expect(status.registered).toBe(true);
+    expect(status.endpointRegisteredForUser).toBe(false);
+    expect(status.checkedEndpoint).toBeNull();
+    expect(status.otherDeviceCount).toBe(1);
+
+    const unregistered = await asUser.mutation(api.push.unregister, {
+      deviceId: "dev-primary",
+      endpoint: oversizedEndpoint,
+    });
+    expect(unregistered).toBe(true);
+
+    const after = await t.query(internal.push.getPushDispatchContext, { userId });
+    expect(after.subscriptions).toHaveLength(1);
+    expect(after.subscriptions[0]?.deviceId).toBe("dev-secondary");
+  });
+
+  it("deletes both a deviceId-matched row and a separate endpoint-matched row for the same user in one unregister call", async () => {
+    const t = createConvexTest();
+    const { userId, asUser } = await createTestUser(t);
+    const epA = "https://fcm.googleapis.com/fcm/send/combine-ep-a";
+    const epB = "https://web.push.apple.com/combine-ep-b";
+    const epC = "https://fcm.googleapis.com/fcm/send/combine-ep-c";
+
+    await asUser.mutation(api.push.register, {
+      deviceId: "dev-a",
+      endpoint: epA,
+      ...makeSyntheticSubKeys(0xc1),
+      isMobile: false,
+    });
+    await asUser.mutation(api.push.register, {
+      deviceId: "dev-b",
+      endpoint: epB,
+      ...makeSyntheticSubKeys(0xc2),
+      isMobile: true,
+    });
+    await asUser.mutation(api.push.register, {
+      deviceId: "dev-c",
+      endpoint: epC,
+      ...makeSyntheticSubKeys(0xc3),
+      isMobile: false,
+    });
+
+    const deleted = await asUser.mutation(api.push.unregister, {
+      deviceId: "dev-a",
+      endpoint: epB,
+    });
+    expect(deleted).toBe(true);
+
+    const after = await t.query(internal.push.getPushDispatchContext, { userId });
+    expect(after.subscriptions).toHaveLength(1);
+    expect(after.subscriptions[0]?.deviceId).toBe("dev-c");
+    expect(after.subscriptions[0]?.endpoint).toBe(epC);
   });
 });

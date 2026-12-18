@@ -6,6 +6,7 @@ describe('NotificationService deferred Service Worker registration', () => {
   const originalWindow = globalThis.window;
   const originalDocument = globalThis.document;
   const originalNavigator = globalThis.navigator;
+  const originalNotification = globalThis.Notification;
 
   function installBrowserStubs(options: {
     readyState?: DocumentReadyState;
@@ -17,6 +18,7 @@ describe('NotificationService deferred Service Worker registration', () => {
 
     const fakeSubscription = {
       endpoint: 'https://push.example.test/sub-1',
+      unsubscribe: vi.fn(async () => true),
     } as unknown as PushSubscription;
 
     const fakeRegistration = {
@@ -56,7 +58,9 @@ describe('NotificationService deferred Service Worker registration', () => {
     }
 
     vi.stubGlobal('window', winObj);
+    vi.stubGlobal('Notification', winObj.Notification);
     vi.stubGlobal('navigator', {
+      userAgent: 'vitest-node',
       serviceWorker: {
         register: registerMock,
         getRegistration: getRegistrationMock,
@@ -112,6 +116,9 @@ describe('NotificationService deferred Service Worker registration', () => {
     }
     if (originalNavigator === undefined) {
       delete (globalThis as Record<string, unknown>).navigator;
+    }
+    if (originalNotification === undefined) {
+      delete (globalThis as Record<string, unknown>).Notification;
     }
   });
 
@@ -217,6 +224,197 @@ describe('NotificationService deferred Service Worker registration', () => {
     svc2.destroy();
     vi.advanceTimersByTime(5_000);
     expect(env2.registerMock).not.toHaveBeenCalled();
+  });
+
+  it('getExistingPushSubscription returns null without registering SW when no registration exists', async () => {
+    const env = installBrowserStubs({
+      readyState: 'loading',
+      includeRequestIdleCallback: true,
+    });
+
+    const svc = new NotificationService();
+    const sub = await svc.getExistingPushSubscription();
+
+    expect(sub).toBeNull();
+    expect(env.getRegistrationMock).toHaveBeenCalledTimes(1);
+    expect(env.registerMock).not.toHaveBeenCalled();
+
+    svc.destroy();
+  });
+
+  it('getExistingPushSubscription returns existing subscription from active registration without calling register', async () => {
+    const env = installBrowserStubs({
+      readyState: 'loading',
+      includeRequestIdleCallback: true,
+    });
+    env.getRegistrationMock.mockResolvedValueOnce(env.fakeRegistration);
+
+    const svc = new NotificationService();
+    const sub = await svc.getExistingPushSubscription();
+
+    expect(sub).toBe(env.fakeSubscription);
+    expect(env.getRegistrationMock).toHaveBeenCalledTimes(1);
+    expect(env.registerMock).not.toHaveBeenCalled();
+
+    svc.destroy();
+  });
+
+  it('unsubscribePush forwards existing subscription endpoint to unregisterFn and unsubscribes browser PushSubscription', async () => {
+    const env = installBrowserStubs({
+      readyState: 'complete',
+      includeRequestIdleCallback: false,
+    });
+    env.getRegistrationMock.mockResolvedValue(env.fakeRegistration);
+
+    const unregisterFn = vi.fn(async () => {});
+    const svc = new NotificationService();
+
+    await svc.unsubscribePush(unregisterFn);
+
+    expect(unregisterFn).toHaveBeenCalledTimes(1);
+    expect(unregisterFn).toHaveBeenCalledWith('https://push.example.test/sub-1');
+    expect(env.fakeSubscription.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(env.registerMock).not.toHaveBeenCalled();
+
+    svc.destroy();
+  });
+
+  it('getExistingPushSubscription returns null after destroy() without querying registrations', async () => {
+    const env = installBrowserStubs({
+      readyState: 'loading',
+      includeRequestIdleCallback: true,
+    });
+    env.getRegistrationMock.mockResolvedValue(env.fakeRegistration);
+
+    const svc = new NotificationService();
+    svc.destroy();
+
+    const sub = await svc.getExistingPushSubscription();
+    expect(sub).toBeNull();
+    expect(env.getRegistrationMock).not.toHaveBeenCalled();
+    expect(env.registerMock).not.toHaveBeenCalled();
+  });
+
+  it('getExistingPushSubscription falls back to window.pushManager when SW registration is absent or redundant', async () => {
+    const windowSub = {
+      endpoint: 'https://push.example.test/window-pm-sub',
+      unsubscribe: vi.fn(async () => true),
+    } as unknown as PushSubscription;
+
+    const env1 = installBrowserStubs({
+      readyState: 'loading',
+      includeRequestIdleCallback: true,
+    });
+    env1.winObj.pushManager = {
+      getSubscription: vi.fn(async () => windowSub),
+    };
+
+    const svc1 = new NotificationService();
+    const sub1 = await svc1.getExistingPushSubscription();
+    expect(sub1).toBe(windowSub);
+    expect(env1.registerMock).not.toHaveBeenCalled();
+    svc1.destroy();
+
+    const env2 = installBrowserStubs({
+      readyState: 'loading',
+      includeRequestIdleCallback: true,
+    });
+    const redundantReg = {
+      active: { state: 'redundant' },
+      pushManager: {
+        getSubscription: vi.fn(async () => env2.fakeSubscription),
+      },
+    } as unknown as ServiceWorkerRegistration;
+    env2.getRegistrationMock.mockResolvedValueOnce(redundantReg);
+    env2.winObj.pushManager = {
+      getSubscription: vi.fn(async () => windowSub),
+    };
+
+    const svc2 = new NotificationService();
+    const sub2 = await svc2.getExistingPushSubscription();
+    expect(sub2).toBe(windowSub);
+    expect(env2.registerMock).not.toHaveBeenCalled();
+    svc2.destroy();
+  });
+
+  it('unsubscribePush unsubscribes locally before unregisterFn and aborts unregisterFn if syncPushSubscription supersedes it', async () => {
+    // 1. Verify local PushSubscription.unsubscribe() runs before remote unregisterFn
+    const env1 = installBrowserStubs({
+      readyState: 'complete',
+      includeRequestIdleCallback: false,
+    });
+    env1.getRegistrationMock.mockResolvedValue(env1.fakeRegistration);
+
+    const events: string[] = [];
+    vi.spyOn(env1.fakeSubscription, 'unsubscribe').mockImplementation(async () => {
+      events.push('local_unsubscribe');
+      return true;
+    });
+    const unregisterOrderFn = vi.fn(async (endpoint?: string) => {
+      events.push(`remote_unregister:${endpoint}`);
+    });
+
+    const svc1 = new NotificationService();
+    await svc1.unsubscribePush(unregisterOrderFn);
+
+    expect(events).toEqual([
+      'local_unsubscribe',
+      'remote_unregister:https://push.example.test/sub-1',
+    ]);
+    svc1.destroy();
+
+    // 2. Verify concurrent syncPushSubscription advances subscribeEpoch and skips unregisterFn
+    const env2 = installBrowserStubs({
+      readyState: 'complete',
+      includeRequestIdleCallback: false,
+    });
+    let resolveUnsub!: (value: boolean) => void;
+    let notifyUnsubStarted!: () => void;
+    const unsubStarted = new Promise<void>((resolve) => {
+      notifyUnsubStarted = resolve;
+    });
+    const pendingSub = {
+      endpoint: 'https://push.example.test/sub-2',
+      unsubscribe: vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveUnsub = resolve;
+            notifyUnsubStarted();
+          })
+      ),
+      toJSON: () => ({ keys: { p256dh: 'p256dh-test-key', auth: 'auth-test-key' } }),
+    } as unknown as PushSubscription;
+    const reg2 = {
+      active: { state: 'activated' },
+      update: vi.fn(async () => {}),
+      pushManager: {
+        getSubscription: vi.fn(async () => pendingSub),
+      },
+    } as unknown as ServiceWorkerRegistration;
+    env2.getRegistrationMock.mockResolvedValue(reg2);
+
+    const validVapidBytes = new Uint8Array(65);
+    validVapidBytes[0] = 0x04;
+    validVapidBytes.fill(1, 1);
+    const validVapidKey = Buffer.from(validVapidBytes).toString('base64url');
+
+    const unregisterSupersededFn = vi.fn(async () => {});
+    const svc2 = new NotificationService();
+    const unsubscribePromise = svc2.unsubscribePush(unregisterSupersededFn);
+
+    await unsubStarted;
+    const syncPromise = svc2.syncPushSubscription({
+      vapidPublicKey: validVapidKey,
+      deviceId: 'dev-race',
+      registerFn: vi.fn(async () => {}),
+    });
+
+    resolveUnsub(true);
+    await unsubscribePromise;
+    await syncPromise;
+
+    expect(unregisterSupersededFn).not.toHaveBeenCalled();
+    svc2.destroy();
   });
 });
 

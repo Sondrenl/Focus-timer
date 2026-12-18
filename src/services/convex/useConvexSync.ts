@@ -15,6 +15,7 @@ export interface UseConvexSyncOptions {
   loadCoffeeToday?: boolean;
   todayKey?: string;
   loadVapidPublicKey?: boolean;
+  browserPushEndpoint?: string | null;
 }
 
 export function useConvexSync(
@@ -27,6 +28,7 @@ export function useConvexSync(
     loadCoffeeToday = false,
     todayKey,
     loadVapidPublicKey = true,
+    browserPushEndpoint,
   } = options;
   const shouldQuery = isConvexConfigured && isAuthenticated;
   const shouldQuerySessions = shouldQuery && loadSessions;
@@ -72,7 +74,12 @@ export function useConvexSync(
 
   const devicePushStatus = useQuery(
     api.push.getDeviceSubscriptionStatus,
-    shouldQuery ? { deviceId: DEVICE_ID } : 'skip'
+    shouldQuery
+      ? {
+          deviceId: DEVICE_ID,
+          ...(browserPushEndpoint ? { endpoint: browserPushEndpoint } : {}),
+        }
+      : 'skip'
   );
 
   // Mutations
