@@ -110,7 +110,7 @@ export const Modal: React.FC<ModalProps> = ({
     >
       {/* Scrim / Backdrop */}
       <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-black/25 backdrop-blur-[2px] transition-opacity"
         onClick={dismissible ? onClose : undefined}
         aria-hidden="true"
       />

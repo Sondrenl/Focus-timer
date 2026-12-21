@@ -71,13 +71,19 @@ export const CoffeeWorkspace: React.FC = () => {
     cloudSnapshot,
     convexSync,
   } = useAuthProfile();
+  // Active tag used for logging new cups (+ button, track tint, top selector).
+  // Kept intact during soft-deselect so users can always tap + right away.
   const [selectedTagId, setSelectedTagId] = useState<string | null>(activeTagId);
-  // undefined = not hovering; null = hovering "No Tag"; string = hovering a specific tag
+  // Visual highlight state on the donut & chips:
+  // undefined = soft-deselected (all cups equally bright); null = "No Tag"; string = specific tag.
+  const [focusedDonutTagId, setFocusedDonutTagId] = useState<string | null | undefined>(undefined);
   const [hoveredTagId, setHoveredTagId] = useState<string | null | undefined>(undefined);
   const [enteringIds, setEnteringIds] = useState<Set<string>>(() => new Set());
   const seenSegmentIdsRef = useRef<Set<string> | null>(null);
   const enterRafRef = useRef<number | null>(null);
   const enterRafInnerRef = useRef<number | null>(null);
+  const donutContainerRef = useRef<HTMLDivElement>(null);
+  const chipsContainerRef = useRef<HTMLDivElement>(null);
 
   const hasCloudCoffeeForToday =
     Array.isArray(convexSync.convexCoffee) ||
@@ -103,6 +109,25 @@ export const CoffeeWorkspace: React.FC = () => {
     }
   }, [activeTags, selectedTagId, activeTagId]);
 
+  // Soft-deselect donut highlight when clicking/tapping anywhere outside the donut or chips,
+  // while leaving selectedTagId intact so adding a new cup continues using it.
+  useEffect(() => {
+    const handlePointerDownOutside = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      const inDonut = Boolean(donutContainerRef.current && target && donutContainerRef.current.contains(target));
+      const inChips = Boolean(chipsContainerRef.current && target && chipsContainerRef.current.contains(target));
+      if (!inDonut && !inChips) {
+        setFocusedDonutTagId(undefined);
+        setHoveredTagId(undefined);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDownOutside);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDownOutside);
+    };
+  }, []);
+
   const todayKey = useTodayKey();
 
   // Filter cups for today and sort chronologically ascending
@@ -126,7 +151,7 @@ export const CoffeeWorkspace: React.FC = () => {
     [cupsForDate, tags]
   );
 
-  // Smoothly animate newly added cup segments in on the right side (skipping initial mount)
+  // Smoothly animate newly added tag slices in (skipping initial mount)
   useEffect(() => {
     if (isCoffeeCountLoading) return;
 
@@ -170,13 +195,17 @@ export const CoffeeWorkspace: React.FC = () => {
     };
   }, []);
 
-  // Effective highlighted tag mirrors TagDistributionDonut (hover takes precedence over selection)
-  const activeHighlightTagId = hoveredTagId !== undefined ? hoveredTagId : selectedTagId;
+  // Effective highlighted tag: hover takes precedence over explicit click focus.
+  // When soft-deselected (undefined), all slices stay equally bright at opacity 1.
+  const activeHighlightTagId = hoveredTagId !== undefined ? hoveredTagId : focusedDonutTagId;
   const activeSegments = useMemo(
-    () => donutSegments.filter((s) => s.tagId === activeHighlightTagId),
+    () =>
+      activeHighlightTagId !== undefined
+        ? donutSegments.filter((s) => s.tagId === activeHighlightTagId)
+        : [],
     [donutSegments, activeHighlightTagId]
   );
-  const hasMatchingSegment = activeSegments.length > 0;
+  const hasActiveHighlight = activeSegments.length > 0;
 
   // Compute breakdown of cups by tag for this date
   const tagBreakdown = useMemo(() => {
@@ -233,12 +262,18 @@ export const CoffeeWorkspace: React.FC = () => {
     }
   }, [canRemove, cupsOfSelectedTag, removeCoffeeCup, todayKey]);
 
-  const handleSelectSegmentTag = useCallback(
+  const handleTopTagSelect = useCallback((tagId: string | null) => {
+    setSelectedTagId(tagId);
+    setFocusedDonutTagId(undefined);
+  }, []);
+
+  const handleSelectAndToggleFocus = useCallback(
     (tagId: string | null) => {
       if (isCoffeeActionsDisabled) return;
       if (tagId === null || activeTags.some((t) => t.id === tagId)) {
         setSelectedTagId(tagId);
       }
+      setFocusedDonutTagId((prev) => (prev === tagId ? undefined : tagId));
     },
     [isCoffeeActionsDisabled, activeTags]
   );
@@ -274,11 +309,19 @@ export const CoffeeWorkspace: React.FC = () => {
     (e: React.MouseEvent<SVGSVGElement>) => {
       if (isCoffeeActionsDisabled || donutSegments.length === 0) return;
       const matched = resolveSegmentFromPointer(e);
-      if (matched) {
-        handleSelectSegmentTag(matched.tagId);
+      if (!matched) {
+        setFocusedDonutTagId(undefined);
+        setHoveredTagId(undefined);
+        return;
       }
+      handleSelectAndToggleFocus(matched.tagId);
     },
-    [isCoffeeActionsDisabled, donutSegments.length, resolveSegmentFromPointer, handleSelectSegmentTag]
+    [
+      isCoffeeActionsDisabled,
+      donutSegments.length,
+      resolveSegmentFromPointer,
+      handleSelectAndToggleFocus,
+    ]
   );
 
   // Keyboard shortcut listener (+ / = to add cup, - to remove cup)
@@ -308,15 +351,18 @@ export const CoffeeWorkspace: React.FC = () => {
       <div className="w-full flex flex-col items-center mb-6">
         <CoffeeTagSelector
           selectedTagId={selectedTagId}
-          onSelectTagId={setSelectedTagId}
+          onSelectTagId={handleTopTagSelect}
           isSkeleton={isCoffeeTagSkeleton}
           disabled={isCoffeeActionsDisabled}
         />
       </div>
 
-      {/* 2. Central Coffee Segmented SVG Donut (matching TimerDisplay size & TagDistributionDonut selection) */}
+      {/* 2. Central Coffee Continuous SVG Donut (soft-deselect shows all slices equally bright) */}
       <div className="relative flex flex-col items-center justify-center my-2 select-none">
-        <div className="relative w-72 h-72 md:w-80 md:h-80 flex items-center justify-center">
+        <div
+          ref={donutContainerRef}
+          className="relative w-72 h-72 md:w-80 md:h-80 flex items-center justify-center"
+        >
           <svg
             height="100%"
             width="100%"
@@ -346,12 +392,12 @@ export const CoffeeWorkspace: React.FC = () => {
               className="transition-colors duration-300"
             />
 
-            {/* Base Cup / Tag Segments (rotated -90deg so new cups start at 12 o'clock going clockwise down the right side) */}
+            {/* Continuous Tag-Grouped Segments */}
             {!isCoffeeCountLoading &&
               donutSegments.map((segment) => {
                 const isEntering = enteringIds.has(segment.id);
                 const isMatch = segment.tagId === activeHighlightTagId;
-                const baseOpacity = hasMatchingSegment ? (isMatch ? 1 : 0.35) : 0.45;
+                const baseOpacity = hasActiveHighlight ? (isMatch ? 1 : 0.35) : 1;
                 const dashLen = isEntering ? 0 : segment.dashLength;
                 const dashOff = isEntering ? 0 : segment.dashOffset;
 
@@ -365,7 +411,7 @@ export const CoffeeWorkspace: React.FC = () => {
                     fill="none"
                     stroke={segment.color}
                     strokeWidth={COFFEE_DONUT_STROKE_WIDTH}
-                    strokeLinecap={segment.linecap}
+                    strokeLinecap="butt"
                     strokeDasharray={`${dashLen} ${COFFEE_DONUT_CIRCUMFERENCE}`}
                     strokeDashoffset={dashOff}
                     pointerEvents="none"
@@ -394,7 +440,7 @@ export const CoffeeWorkspace: React.FC = () => {
                     fill="none"
                     stroke={segment.color}
                     strokeWidth={COFFEE_DONUT_STROKE_WIDTH + 4}
-                    strokeLinecap={segment.linecap}
+                    strokeLinecap="butt"
                     strokeDasharray={`${dashLen} ${COFFEE_DONUT_CIRCUMFERENCE}`}
                     strokeDashoffset={dashOff}
                     pointerEvents="none"
@@ -505,15 +551,16 @@ export const CoffeeWorkspace: React.FC = () => {
         )}
       </div>
 
-      {/* 4. Tag Breakdown Chips for Today (hover/select mirrors TagDistributionDonut legend) */}
-      <div className="w-full flex flex-col items-center mb-2">
+      {/* 4. Tag Breakdown Chips for Today (hover/click highlights donut; outside click soft-deselects) */}
+      <div ref={chipsContainerRef} className="w-full flex flex-col items-center mb-2">
         {tagBreakdown.length > 0 ? (
           <div
             className="flex flex-wrap items-center justify-center gap-2 max-w-md"
             onMouseLeave={() => setHoveredTagId(undefined)}
           >
             {tagBreakdown.map((item) => {
-              const isSelected = activeHighlightTagId === item.tagId;
+              const isHighlighted = hasActiveHighlight && activeHighlightTagId === item.tagId;
+              const isSelectedForAdd = selectedTagId === item.tagId;
               return (
                 <button
                   key={item.tagId ?? 'untagged'}
@@ -522,13 +569,15 @@ export const CoffeeWorkspace: React.FC = () => {
                   onMouseEnter={() => {
                     if (!isCoffeeActionsDisabled) setHoveredTagId(item.tagId);
                   }}
-                  onClick={() => handleSelectSegmentTag(item.tagId)}
-                  aria-pressed={selectedTagId === item.tagId}
+                  onClick={() => handleSelectAndToggleFocus(item.tagId)}
+                  aria-pressed={focusedDonutTagId === item.tagId}
                   className={`flex items-center gap-2 md:gap-1.5 min-h-[40px] md:min-h-0 px-3.5 py-1.5 md:px-2.5 md:py-1 rounded-full text-xs font-semibold transition-all duration-150 border focus:outline-none focus-visible:ring-2 focus-visible:ring-md-primary disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none ${
-                    isSelected
+                    isHighlighted
                       ? 'border-md-primary bg-md-primary/10 ring-1 ring-md-primary/30 shadow-xs'
-                      : hasMatchingSegment
+                      : hasActiveHighlight
                       ? 'border-md-outline-variant/30 bg-md-surface-container opacity-60 hover:opacity-100 hover:bg-md-surface-container-high'
+                      : isSelectedForAdd
+                      ? 'border-md-primary/60 bg-md-primary/5 hover:bg-md-surface-container-high'
                       : 'border-md-outline-variant/30 bg-md-surface-container hover:bg-md-surface-container-high'
                   }`}
                   title={`Click to set next cup tag to ${item.name}`}
@@ -537,7 +586,7 @@ export const CoffeeWorkspace: React.FC = () => {
                     className="w-2.5 h-2.5 md:w-2 md:h-2 rounded-full shrink-0 transition-transform duration-150"
                     style={{
                       backgroundColor: sanitizeHexColor(item.color),
-                      transform: isSelected ? 'scale(1.2)' : 'scale(1)',
+                      transform: isHighlighted ? 'scale(1.2)' : 'scale(1)',
                     }}
                   />
                   <span className="text-md-on-surface">{item.name}:</span>
