@@ -340,9 +340,9 @@ export const CoffeeWorkspace: React.FC = () => {
               className="transition-colors duration-300"
             />
 
-            {/* Continuous Tag-Grouped Segments (painted largest-on-top so newly appended smaller slices reveal smoothly underneath) */}
+            {/* Continuous Tag-Grouped Segments (painted ascending so newly inserted right-side slices reveal smoothly underneath existing ones) */}
             {!isCoffeeCountLoading &&
-              [...donutSegments].reverse().map((segment) => {
+              donutSegments.map((segment) => {
                 const isMatch = segment.tagId === activeHighlightTagId;
                 const baseOpacity = hasActiveHighlight ? (isMatch ? 1 : 0.35) : 1;
 

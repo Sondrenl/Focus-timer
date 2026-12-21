@@ -66,7 +66,7 @@ describe('computeCoffeeDonutSegments', () => {
     expect(Object.is(segments[0].dashOffset, 0)).toBe(true);
   });
 
-  it('groups cups by tag and sorts largest count first starting at 12 o’clock clockwise', () => {
+  it('groups cups by tag and sorts smallest count first starting at 12 o’clock clockwise', () => {
     // 2 existing Deep Work cups followed by 1 new Reading cup
     const cups: CoffeeCup[] = [
       { id: 'c1', date: '2026-12-21', tagId: 'tag-work', createdAt: '2026-12-21T08:00:00.000Z' },
@@ -75,94 +75,94 @@ describe('computeCoffeeDonutSegments', () => {
     ];
     const segments = computeCoffeeDonutSegments(cups, TAGS);
     expect(segments).toHaveLength(2);
-    // Deep Work (2 cups) sits first at startRatio 0 going clockwise down the right side
+    // Reading (1 cup) sits first at startRatio 0 going clockwise down the right side
     expect(segments[0]).toMatchObject({
-      tagId: 'tag-work',
-      name: 'Deep Work',
-      color: '#6750A4',
-      count: 2,
-      label: 'Deep Work: 2 cups',
-      startRatio: 0,
-      dashOffset: 0,
-      isLast: false,
-    });
-    expect(Object.is(segments[0].dashOffset, 0)).toBe(true);
-    expect(segments[0].endRatio).toBeCloseTo(2 / 3, 5);
-    expect(segments[1]).toMatchObject({
       tagId: 'tag-read',
       name: 'Reading',
       color: '#00897B',
       count: 1,
       label: 'Reading: 1 cup',
+      startRatio: 0,
+      dashOffset: 0,
+      isLast: false,
+    });
+    expect(Object.is(segments[0].dashOffset, 0)).toBe(true);
+    expect(segments[0].endRatio).toBeCloseTo(1 / 3, 5);
+    expect(segments[1]).toMatchObject({
+      tagId: 'tag-work',
+      name: 'Deep Work',
+      color: '#6750A4',
+      count: 2,
+      label: 'Deep Work: 2 cups',
       isLast: true,
     });
-    expect(segments[1].startRatio).toBeCloseTo(2 / 3, 5);
+    expect(segments[1].startRatio).toBeCloseTo(1 / 3, 5);
     expect(segments[1].endRatio).toBe(1);
     // Slight 0.4px overlap eliminates subpixel gaps between adjacent slices
-    expect(segments[0].dashLength).toBeCloseTo((2 / 3) * COFFEE_DONUT_CIRCUMFERENCE + 0.4, 2);
-    expect(segments[1].dashLength).toBeCloseTo((1 / 3) * COFFEE_DONUT_CIRCUMFERENCE + 0.4, 2);
+    expect(segments[0].dashLength).toBeCloseTo((1 / 3) * COFFEE_DONUT_CIRCUMFERENCE + 0.4, 2);
+    expect(segments[1].dashLength).toBeCloseTo((2 / 3) * COFFEE_DONUT_CIRCUMFERENCE + 0.4, 2);
   });
 
-  it('preserves first-seen order on ties and swaps only when a tag overtakes another', () => {
-    // Deep Work (2) vs Reading (1) -> [tag-work, tag-read]
+  it('orders ties newest-first and swaps only when a tag overtakes another', () => {
+    // Deep Work (2) vs Reading (1) -> [tag-read, tag-work]
     const workAhead: CoffeeCup[] = [
       { id: 'c1', date: '2026-12-21', tagId: 'tag-work', createdAt: '2026-12-21T08:00:00.000Z' },
       { id: 'c2', date: '2026-12-21', tagId: 'tag-work', createdAt: '2026-12-21T08:01:00.000Z' },
       { id: 'c3', date: '2026-12-21', tagId: 'tag-read', createdAt: '2026-12-21T08:02:00.000Z' },
     ];
     expect(computeCoffeeDonutSegments(workAhead, TAGS).map((s) => s.tagId)).toEqual([
-      'tag-work',
       'tag-read',
+      'tag-work',
     ]);
 
-    // Tie: Deep Work (2) vs Reading (2) -> preserves first-seen [tag-work, tag-read]
+    // Tie: Deep Work (2) vs Reading (2) -> newest-first keeps [tag-read, tag-work]
     const tied: CoffeeCup[] = [
       ...workAhead,
       { id: 'c4', date: '2026-12-21', tagId: 'tag-read', createdAt: '2026-12-21T08:03:00.000Z' },
     ];
     expect(computeCoffeeDonutSegments(tied, TAGS).map((s) => s.tagId)).toEqual([
-      'tag-work',
       'tag-read',
+      'tag-work',
     ]);
 
-    // Overtake: Reading (3) > Deep Work (2) -> swaps to [tag-read, tag-work]
+    // Overtake: Reading (3) > Deep Work (2) -> swaps to [tag-work, tag-read]
     const readAhead: CoffeeCup[] = [
       ...tied,
       { id: 'c5', date: '2026-12-21', tagId: 'tag-read', createdAt: '2026-12-21T08:04:00.000Z' },
     ];
     expect(computeCoffeeDonutSegments(readAhead, TAGS).map((s) => s.tagId)).toEqual([
-      'tag-read',
       'tag-work',
+      'tag-read',
     ]);
 
-    // New single-cup tag appends after larger tags
+    // New single-cup tag enters at index 0 (right side)
     const withWrite: CoffeeCup[] = [
       ...readAhead,
       { id: 'c6', date: '2026-12-21', tagId: 'tag-write', createdAt: '2026-12-21T08:05:00.000Z' },
     ];
     expect(computeCoffeeDonutSegments(withWrite, TAGS).map((s) => s.tagId)).toEqual([
-      'tag-read',
-      'tag-work',
       'tag-write',
+      'tag-work',
+      'tag-read',
     ]);
   });
 
   it('groups cups continuously regardless of count (e.g. 5 or 25 cups)', () => {
     const five = computeCoffeeDonutSegments(makeCups(5, ['tag-work', 'tag-read']), TAGS);
     expect(five).toHaveLength(2);
-    // Deep Work has 3 cups vs Reading's 2 cups, so Deep Work sits first at startRatio 0
+    // Reading has 2 cups vs Deep Work's 3 cups, so Reading sits first at startRatio 0
     expect(five[0]).toMatchObject({
-      tagId: 'tag-work',
-      name: 'Deep Work',
-      count: 3,
-      startRatio: 0,
-      endRatio: 0.6,
-    });
-    expect(five[1]).toMatchObject({
       tagId: 'tag-read',
       name: 'Reading',
       count: 2,
-      startRatio: 0.6,
+      startRatio: 0,
+      endRatio: 0.4,
+    });
+    expect(five[1]).toMatchObject({
+      tagId: 'tag-work',
+      name: 'Deep Work',
+      count: 3,
+      startRatio: 0.4,
       endRatio: 1,
     });
 
@@ -192,12 +192,12 @@ describe('computeCoffeeDonutSegments', () => {
       makeCups(3, [null, 'bad-color', 'missing-tag']),
       tagsWithBadColor
     );
-    // Tied at 1 cup each -> preserves first-seen order [null, 'bad-color', 'missing-tag']
+    // Tied at 1 cup each -> newest-first order ['missing-tag', 'bad-color', null]
     expect(segments[0]).toMatchObject({
-      tagId: null,
-      name: 'No Tag',
-      color: DEFAULT_COFFEE_COLOR,
-      label: 'No Tag: 1 cup',
+      tagId: 'missing-tag',
+      name: 'Unknown Tag',
+      color: '#9E9E9E',
+      label: 'Unknown Tag: 1 cup',
     });
     expect(segments[1]).toMatchObject({
       tagId: 'bad-color',
@@ -206,10 +206,10 @@ describe('computeCoffeeDonutSegments', () => {
       label: 'Bad: 1 cup',
     });
     expect(segments[2]).toMatchObject({
-      tagId: 'missing-tag',
-      name: 'Unknown Tag',
-      color: '#9E9E9E',
-      label: 'Unknown Tag: 1 cup',
+      tagId: null,
+      name: 'No Tag',
+      color: DEFAULT_COFFEE_COLOR,
+      label: 'No Tag: 1 cup',
     });
   });
 
@@ -221,18 +221,13 @@ describe('computeCoffeeDonutSegments', () => {
     ];
     const segments = computeCoffeeDonutSegments(cups, TAGS);
 
-    // Deep Work spans [0, 2/3) (12 o'clock clockwise to 8 o'clock) -> right side hits Deep Work
+    // Reading spans [0, 1/3) (12 o'clock clockwise to 4 o'clock) -> right side hits Reading
     const rightHit = findCoffeeDonutSegmentAtPoint({ dx: 122, dy: 0, radiusPx: 140, segments });
-    expect(rightHit?.tagId).toBe('tag-work');
+    expect(rightHit?.tagId).toBe('tag-read');
 
-    // Reading spans [2/3, 1] (8 o'clock clockwise to 12 o'clock) -> top-left hits Reading
-    const topLeftHit = findCoffeeDonutSegmentAtPoint({
-      dx: -86,
-      dy: -86,
-      radiusPx: 140,
-      segments,
-    });
-    expect(topLeftHit?.tagId).toBe('tag-read');
+    // Deep Work spans [1/3, 1] (4 o'clock clockwise to 12 o'clock) -> left side hits Deep Work
+    const leftHit = findCoffeeDonutSegmentAtPoint({ dx: -122, dy: 0, radiusPx: 140, segments });
+    expect(leftHit?.tagId).toBe('tag-work');
 
     expect(findCoffeeDonutSegmentAtPoint({ dx: 0, dy: 0, radiusPx: 140, segments })).toBeNull();
     expect(findCoffeeDonutSegmentAtPoint({ dx: 140, dy: 0, radiusPx: 140, segments })).toBeNull();

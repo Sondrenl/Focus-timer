@@ -45,8 +45,8 @@ function resolveTagMeta(
 /**
  * Computes seamless, continuous clockwise SVG `<circle>` dash segments grouped by tag,
  * starting at 12 o'clock and matching TagDistributionDonut.
- * Sorted by count descending (largest slice first), breaking ties by first-seen order
- * so catching up to a tie never triggers an unnecessary rank swap.
+ * Sorted by count ascending (smallest slice first), breaking ties newest-first
+ * so newly logged tags always enter at 12 o'clock going clockwise down the right side.
  */
 export function computeCoffeeDonutSegments(
   cups: CoffeeCup[],
@@ -72,7 +72,7 @@ export function computeCoffeeDonutSegments(
   });
 
   const entries = [...grouped.values()].sort(
-    (a, b) => b.count - a.count || a.firstIndex - b.firstIndex
+    (a, b) => a.count - b.count || b.firstIndex - a.firstIndex
   );
   let accumulatedRatio = 0;
 
