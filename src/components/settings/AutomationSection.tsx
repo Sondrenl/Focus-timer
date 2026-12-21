@@ -43,7 +43,7 @@ export const AutomationSection: React.FC<AutomationSectionProps> = ({
         </div>
 
         <div className="flex items-center justify-between border-t border-md-outline-variant/15 pt-4">
-          <div className="text-sm font-semibold text-md-on-surface">Auto-start Pomodoros</div>
+          <div className="text-sm font-semibold text-md-on-surface">Auto-start Sessions</div>
           <Switch
             checked={settings.autoStartPomodoros}
             disabled={disabled}

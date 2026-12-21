@@ -316,7 +316,6 @@ export const SettingsView: React.FC = () => {
           disabled={isCloudWriteBlocked}
           pushStatus={pushStatus}
           isPushAuthenticated={convexSync.isConvexConfigured && isAuthenticated}
-          otherPushDeviceCount={convexSync.devicePushStatus?.otherDeviceCount ?? 0}
           onSyncPush={() =>
             isCloudWriteBlocked
               ? Promise.resolve({
