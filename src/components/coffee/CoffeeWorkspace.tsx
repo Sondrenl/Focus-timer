@@ -11,6 +11,7 @@ import {
   COFFEE_DONUT_VIEWBOX_SIZE,
   DEFAULT_COFFEE_COLOR,
   computeCoffeeDonutSegments,
+  didContinuingSegmentOrderChange,
   findCoffeeDonutSegmentAtPoint,
 } from './coffeeDonut';
 import { toDateKey } from '../../utils/dates';
@@ -147,6 +148,24 @@ export const CoffeeWorkspace: React.FC = () => {
     [cupsForDate, tags]
   );
 
+  // Track rank swaps across renders so overtaking remounts cleanly instead of
+  // crossing SVG dash-offset transitions through each other.
+  const segmentIds = useMemo(() => donutSegments.map((s) => s.id), [donutSegments]);
+  const [orderState, setOrderState] = useState<{ ids: string[]; epoch: number }>(() => ({
+    ids: segmentIds,
+    epoch: 0,
+  }));
+  if (
+    orderState.ids.length !== segmentIds.length ||
+    orderState.ids.some((id, idx) => id !== segmentIds[idx])
+  ) {
+    const swapped = didContinuingSegmentOrderChange(orderState.ids, segmentIds);
+    setOrderState({
+      ids: segmentIds,
+      epoch: swapped ? orderState.epoch + 1 : orderState.epoch,
+    });
+  }
+
   // Effective highlighted tag: hover takes precedence over explicit click focus.
   // When soft-deselected (undefined), all slices stay equally bright at opacity 1.
   const activeHighlightTagId = hoveredTagId !== undefined ? hoveredTagId : focusedDonutTagId;
@@ -159,31 +178,8 @@ export const CoffeeWorkspace: React.FC = () => {
   );
   const hasActiveHighlight = activeSegments.length > 0;
 
-  // Compute breakdown of cups by tag for this date
-  const tagBreakdown = useMemo(() => {
-    const counts = new Map<string | null, number>();
-    cupsForDate.forEach((c) => {
-      const tid = c.tagId || null;
-      counts.set(tid, (counts.get(tid) || 0) + 1);
-    });
-
-    const list: { tagId: string | null; name: string; color: string; count: number }[] = [];
-    counts.forEach((count, tid) => {
-      if (tid === null) {
-        list.push({ tagId: null, name: 'No Tag', color: DEFAULT_COFFEE_COLOR, count });
-      } else {
-        const found = tags.find((t) => t.id === tid);
-        list.push({
-          tagId: tid,
-          name: found ? found.name : 'Unknown Tag',
-          color: found ? found.color : '#9E9E9E',
-          count,
-        });
-      }
-    });
-
-    return list.sort((a, b) => b.count - a.count);
-  }, [cupsForDate, tags]);
+  // Reuse donutSegments directly so breakdown chips always match the sorted donut 1:1
+  const tagBreakdown = donutSegments;
 
   const handleAdd = useCallback(async () => {
     if (isCoffeeActionsDisabled) return;
@@ -344,15 +340,15 @@ export const CoffeeWorkspace: React.FC = () => {
               className="transition-colors duration-300"
             />
 
-            {/* Continuous Tag-Grouped Segments */}
+            {/* Continuous Tag-Grouped Segments (painted largest-on-top so newly appended smaller slices reveal smoothly underneath) */}
             {!isCoffeeCountLoading &&
-              donutSegments.map((segment) => {
+              [...donutSegments].reverse().map((segment) => {
                 const isMatch = segment.tagId === activeHighlightTagId;
                 const baseOpacity = hasActiveHighlight ? (isMatch ? 1 : 0.35) : 1;
 
                 return (
                   <circle
-                    key={segment.id}
+                    key={`${orderState.epoch}-${segment.id}`}
                     cx={COFFEE_DONUT_CENTER}
                     cy={COFFEE_DONUT_CENTER}
                     r={COFFEE_DONUT_RADIUS}
@@ -376,7 +372,7 @@ export const CoffeeWorkspace: React.FC = () => {
             {!isCoffeeCountLoading &&
               activeSegments.map((segment) => (
                 <circle
-                  key={`highlight-${segment.id}`}
+                  key={`highlight-${orderState.epoch}-${segment.id}`}
                   cx={COFFEE_DONUT_CENTER}
                   cy={COFFEE_DONUT_CENTER}
                   r={COFFEE_DONUT_RADIUS}

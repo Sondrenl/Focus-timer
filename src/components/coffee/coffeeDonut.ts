@@ -12,6 +12,7 @@ export const DEFAULT_COFFEE_COLOR = '#8D6E63';
 export interface CoffeeDonutSegment {
   id: string;
   tagId: string | null;
+  name: string;
   label: string;
   color: string;
   dashLength: number;
@@ -44,8 +45,8 @@ function resolveTagMeta(
 /**
  * Computes seamless, continuous clockwise SVG `<circle>` dash segments grouped by tag,
  * starting at 12 o'clock and matching TagDistributionDonut.
- * Ordered by reverse first-appearance so newly introduced tags always appear at 12 o'clock
- * going clockwise down the right side, and existing slices never swap positions when counts change.
+ * Sorted by count descending (largest slice first), breaking ties by first-seen order
+ * so catching up to a tie never triggers an unnecessary rank swap.
  */
 export function computeCoffeeDonutSegments(
   cups: CoffeeCup[],
@@ -70,7 +71,9 @@ export function computeCoffeeDonutSegments(
     }
   });
 
-  const entries = [...grouped.values()].sort((a, b) => b.firstIndex - a.firstIndex);
+  const entries = [...grouped.values()].sort(
+    (a, b) => b.count - a.count || a.firstIndex - b.firstIndex
+  );
   let accumulatedRatio = 0;
 
   return entries.map((entry, idx) => {
@@ -88,6 +91,7 @@ export function computeCoffeeDonutSegments(
     return {
       id: `group-${entry.tagId ?? 'untagged'}`,
       tagId: entry.tagId,
+      name: entry.name,
       label: `${entry.name}: ${entry.count} ${entry.count === 1 ? 'cup' : 'cups'}`,
       color: entry.color,
       dashLength,
@@ -98,6 +102,24 @@ export function computeCoffeeDonutSegments(
       count: entry.count,
     };
   });
+}
+
+/**
+ * Returns true when slices present in both renders changed their relative order
+ * (e.g. one tag overtook another tag's cup count). Used to avoid crossing-slice
+ * SVG dash-offset flicker on rank swaps while keeping smooth transitions otherwise.
+ */
+export function didContinuingSegmentOrderChange(
+  prevIds: readonly string[],
+  nextIds: readonly string[]
+): boolean {
+  const nextSet = new Set(nextIds);
+  const prevCommon = prevIds.filter((id) => nextSet.has(id));
+  if (prevCommon.length <= 1) return false;
+
+  const prevSet = new Set(prevIds);
+  const nextCommon = nextIds.filter((id) => prevSet.has(id));
+  return prevCommon.some((id, idx) => id !== nextCommon[idx]);
 }
 
 /**
