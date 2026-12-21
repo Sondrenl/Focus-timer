@@ -57,7 +57,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
       setResetModalScope(null);
       onStatusMessage(
         scope === 'sessions-only'
-          ? 'Focus and coffee history permanently cleared.'
+          ? 'Session and coffee history cleared.'
           : 'Factory reset complete! All data has been reset to defaults.'
       );
       if (statusTimeoutRef.current !== null) {
@@ -83,20 +83,19 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
           </div>
           <div>
             <h3 className="text-base font-bold text-md-error">Danger Zone</h3>
-            <p className="text-xs text-md-on-surface-variant">Irreversible actions for resetting your data</p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-md-outline-variant/15">
-          {/* Card 1: Clear History Only */}
+          {/* Card 1: Clear History */}
           <div className="p-4 rounded-2xl bg-md-surface-container/60 border border-md-outline-variant/20 flex flex-col justify-between gap-3">
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
                 <Trash2 className="w-4 h-4 text-md-error" />
-                <span className="text-sm font-bold text-md-on-surface">Clear Focus & Coffee History</span>
+                <span className="text-sm font-bold text-md-on-surface">Clear History</span>
               </div>
               <p className="text-xs text-md-on-surface-variant leading-relaxed">
-                Permanently wipes all completed sessions and logged coffee cups. Custom tags, daily goals, and timer preferences are completely preserved.
+                Clear all recorded sessions and coffee cups. Tags and settings are preserved
               </p>
             </div>
             <Button
@@ -116,20 +115,20 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
                   ? 'Offline — Reconnect to Reset'
                   : isHistoryLoading
                   ? 'Syncing History...'
-                  : 'Clear History Only'}
+                  : 'Clear History'}
               </span>
             </Button>
           </div>
 
-          {/* Card 2: Full Factory Reset */}
+          {/* Card 2: Factory Reset */}
           <div className="p-4 rounded-2xl bg-md-error/5 border border-md-error/25 flex flex-col justify-between gap-3">
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
                 <RotateCcw className="w-4 h-4 text-md-error" />
-                <span className="text-sm font-bold text-md-error">Factory Reset Everything</span>
+                <span className="text-sm font-bold text-md-error">Factory Reset</span>
               </div>
               <p className="text-xs text-md-on-surface-variant leading-relaxed">
-                Completely erases all sessions, coffee cups, custom tags, and resets all configurations and profile data to default. Clears cloud records if signed in.
+                Erase all recorded sessions, coffee cups, tags and preferences
               </p>
             </div>
             <Button
@@ -163,7 +162,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
           if (!isResetting) setResetModalScope(null);
         }}
         dismissible={!isResetting}
-        title={resetModalScope === 'sessions-only' ? 'Clear Focus & Coffee History' : 'Reset All Data'}
+        title={resetModalScope === 'sessions-only' ? 'Clear History' : 'Factory Reset'}
       >
         {resetModalScope && (
           <div className="flex flex-col gap-4">
@@ -181,7 +180,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
                 <div className="p-3 rounded-2xl bg-md-error/10 border border-md-error/20 flex flex-col gap-1 text-md-error">
                   <span className="font-bold">Items that will be deleted:</span>
                   <span>
-                    • {isOfflineUnavailable ? '—' : isHistoryLoading ? 'Syncing...' : sessions.length} completed focus & break sessions
+                    • {isOfflineUnavailable ? '—' : isHistoryLoading ? 'Syncing...' : sessions.length} completed sessions &amp; breaks
                   </span>
                   <span>
                     • {isOfflineUnavailable ? '—' : isHistoryLoading ? 'Syncing...' : coffeeCups.length} logged coffee cups
@@ -189,9 +188,9 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
                 </div>
                 <div className="p-3 rounded-2xl bg-md-surface-container border border-md-outline-variant/15 flex flex-col gap-1 text-md-on-surface-variant">
                   <span className="font-bold text-md-on-surface">Items that are preserved:</span>
-                  <span>• All {tags.length} custom tags & colors</span>
-                  <span>• Daily focus goal ({profile.dailyGoalMinutes} min)</span>
-                  <span>• Timer intervals & sound settings</span>
+                  <span>• All {tags.length} custom tags &amp; colors</span>
+                  <span>• Daily goal ({profile.dailyGoalMinutes} min)</span>
+                  <span>• Timer intervals &amp; audio settings</span>
                 </div>
               </div>
             ) : (
@@ -210,7 +209,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
                   {isAuthenticated && <span>• All remote cloud records for your account</span>}
                 </div>
                 <p className="text-[11px] text-md-on-surface-variant italic">
-                  Tip: Use the "Export JSON Backup" button first if you want a personal copy of your history.
+                  Tip: Use the &quot;Export&quot; button first if you want a personal copy of your history.
                 </p>
               </div>
             )}

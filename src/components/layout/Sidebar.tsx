@@ -1,6 +1,7 @@
 import React from 'react';
-import { Coffee, Tag, BarChart3, Settings, User } from 'lucide-react';
+import { Coffee, Tag, BarChart3, Settings } from 'lucide-react';
 import { EggTimerIcon } from '../ui/EggTimerIcon';
+import { ProfileAvatar } from '../ui/ProfileAvatar';
 import { useNavigation } from '../../context/NavigationContext';
 import { useAuthProfile } from '../../context/AuthProfileContext';
 import { shouldPrefetchInBackground } from '../../utils/idleScheduler';
@@ -85,25 +86,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
           'lg:w-[72px] lg:hover:w-64'
         )}
       >
-        {/* Top: Pomodor Brand / Home Navigation with Tomato Icon */}
+        {/* Top: Focus Timer Brand / Home Navigation */}
         <div className="flex flex-col gap-6">
           <button
             type="button"
             onClick={(e) => handleNav('timer', e.currentTarget)}
             aria-current={currentView === 'timer' ? 'page' : undefined}
             className="flex items-center gap-3.5 p-1 rounded-2xl transition-colors text-left group/brand hover:bg-md-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-md-primary"
-            title="Pomodor Home"
+            title="Focus Timer"
           >
-            {/* Crisp Tomato Brand Icon */}
+            {/* Brand Icon */}
             <div className="w-11 h-11 shrink-0 rounded-2xl bg-md-primary flex items-center justify-center text-white shadow-xs transition-transform group-hover/brand:scale-105">
               <EggTimerIcon className="w-6 h-6" />
             </div>
             <div className="opacity-0 lg:group-hover:opacity-100 max-lg:opacity-100 transition-opacity duration-200 whitespace-nowrap overflow-hidden">
-              <span className="text-xl font-bold tracking-tight text-md-on-surface block leading-none">
-                Pomodor
-              </span>
-              <span className="text-[11px] text-md-on-surface-variant tracking-wider font-medium uppercase mt-1 block">
-                Focus timer
+              <span className="text-lg font-bold tracking-tight text-md-on-surface block leading-none">
+                Focus Timer
               </span>
             </div>
           </button>
@@ -171,21 +169,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="w-7 h-7 rounded-full bg-md-surface-container-highest animate-pulse block"
                   aria-hidden="true"
                 />
-              ) : profile?.avatarEmoji ? (
-                <span className="text-xl leading-none select-none">{profile.avatarEmoji}</span>
-              ) : ((isAuthenticated || hasCachedCloudProfile) && profile?.avatarUrl && profile.avatarUrl.startsWith('https://')) ? (
-                <img
-                  src={profile.avatarUrl}
-                  alt={profile?.displayName || 'Focus Practitioner'}
-                  className="w-7 h-7 rounded-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
               ) : (
-                <User
-                  className={clsx(
-                    'w-5 h-5 transition-transform duration-200',
+                <ProfileAvatar
+                  avatarEmoji={profile?.avatarEmoji}
+                  avatarUrl={profile?.avatarUrl}
+                  showGooglePhoto={isAuthenticated || hasCachedCloudProfile}
+                  alt={profile?.displayName || 'Focus Practitioner'}
+                  iconClassName={`w-5 h-5 transition-transform duration-200 ${
                     isProfileActive ? 'text-md-primary scale-110' : 'text-md-outline'
-                  )}
+                  }`}
+                  imgClassName="w-7 h-7 rounded-full object-cover"
                 />
               )}
               {auth.isTokenExpired && (

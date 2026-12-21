@@ -808,6 +808,7 @@ describe('CloudSyncCard & ProfileSummaryCard timeout/offline guards', () => {
         isTagsSkeleton: true,
         isSessionsLoading: true,
         isOfflineUnavailable: true,
+        onEditGoal: () => {},
       })
     );
     expect(html).toContain('Offline — reconnect to load profile');
