@@ -78,10 +78,6 @@ export const CoffeeWorkspace: React.FC = () => {
   // undefined = soft-deselected (all cups equally bright); null = "No Tag"; string = specific tag.
   const [focusedDonutTagId, setFocusedDonutTagId] = useState<string | null | undefined>(undefined);
   const [hoveredTagId, setHoveredTagId] = useState<string | null | undefined>(undefined);
-  const [enteringIds, setEnteringIds] = useState<Set<string>>(() => new Set());
-  const seenSegmentIdsRef = useRef<Set<string> | null>(null);
-  const enterRafRef = useRef<number | null>(null);
-  const enterRafInnerRef = useRef<number | null>(null);
   const donutContainerRef = useRef<HTMLDivElement>(null);
   const chipsContainerRef = useRef<HTMLDivElement>(null);
 
@@ -150,50 +146,6 @@ export const CoffeeWorkspace: React.FC = () => {
     () => computeCoffeeDonutSegments(cupsForDate, tags),
     [cupsForDate, tags]
   );
-
-  // Smoothly animate newly added tag slices in (skipping initial mount)
-  useEffect(() => {
-    if (isCoffeeCountLoading) return;
-
-    const currentIds = new Set(donutSegments.map((s) => s.id));
-    if (seenSegmentIdsRef.current === null) {
-      seenSegmentIdsRef.current = currentIds;
-      return;
-    }
-
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    const newlyAdded = donutSegments
-      .filter((s) => !seenSegmentIdsRef.current!.has(s.id))
-      .map((s) => s.id);
-    seenSegmentIdsRef.current = currentIds;
-
-    if (newlyAdded.length === 0 || prefersReducedMotion) {
-      return;
-    }
-
-    setEnteringIds(new Set(newlyAdded));
-    if (enterRafRef.current !== null) cancelAnimationFrame(enterRafRef.current);
-    if (enterRafInnerRef.current !== null) cancelAnimationFrame(enterRafInnerRef.current);
-
-    enterRafRef.current = requestAnimationFrame(() => {
-      enterRafRef.current = null;
-      enterRafInnerRef.current = requestAnimationFrame(() => {
-        enterRafInnerRef.current = null;
-        setEnteringIds(new Set());
-      });
-    });
-  }, [donutSegments, isCoffeeCountLoading]);
-
-  useEffect(() => {
-    return () => {
-      if (enterRafRef.current !== null) cancelAnimationFrame(enterRafRef.current);
-      if (enterRafInnerRef.current !== null) cancelAnimationFrame(enterRafInnerRef.current);
-    };
-  }, []);
 
   // Effective highlighted tag: hover takes precedence over explicit click focus.
   // When soft-deselected (undefined), all slices stay equally bright at opacity 1.
@@ -395,11 +347,8 @@ export const CoffeeWorkspace: React.FC = () => {
             {/* Continuous Tag-Grouped Segments */}
             {!isCoffeeCountLoading &&
               donutSegments.map((segment) => {
-                const isEntering = enteringIds.has(segment.id);
                 const isMatch = segment.tagId === activeHighlightTagId;
                 const baseOpacity = hasActiveHighlight ? (isMatch ? 1 : 0.35) : 1;
-                const dashLen = isEntering ? 0 : segment.dashLength;
-                const dashOff = isEntering ? 0 : segment.dashOffset;
 
                 return (
                   <circle
@@ -412,11 +361,11 @@ export const CoffeeWorkspace: React.FC = () => {
                     stroke={segment.color}
                     strokeWidth={COFFEE_DONUT_STROKE_WIDTH}
                     strokeLinecap="butt"
-                    strokeDasharray={`${dashLen} ${COFFEE_DONUT_CIRCUMFERENCE}`}
-                    strokeDashoffset={dashOff}
                     pointerEvents="none"
                     style={{
-                      opacity: isEntering ? 0 : baseOpacity,
+                      strokeDasharray: `${segment.dashLength} ${COFFEE_DONUT_CIRCUMFERENCE}`,
+                      strokeDashoffset: segment.dashOffset,
+                      opacity: baseOpacity,
                       transition: DONUT_SEGMENT_TRANSITION,
                     }}
                   />
@@ -425,33 +374,27 @@ export const CoffeeWorkspace: React.FC = () => {
 
             {/* Active Highlight Overlay matching TagDistributionDonut */}
             {!isCoffeeCountLoading &&
-              activeSegments.map((segment) => {
-                const isEntering = enteringIds.has(segment.id);
-                const dashLen = isEntering ? 0 : segment.dashLength;
-                const dashOff = isEntering ? 0 : segment.dashOffset;
-
-                return (
-                  <circle
-                    key={`highlight-${segment.id}`}
-                    cx={COFFEE_DONUT_CENTER}
-                    cy={COFFEE_DONUT_CENTER}
-                    r={COFFEE_DONUT_RADIUS}
-                    transform={`rotate(-90 ${COFFEE_DONUT_CENTER} ${COFFEE_DONUT_CENTER})`}
-                    fill="none"
-                    stroke={segment.color}
-                    strokeWidth={COFFEE_DONUT_STROKE_WIDTH + 4}
-                    strokeLinecap="butt"
-                    strokeDasharray={`${dashLen} ${COFFEE_DONUT_CIRCUMFERENCE}`}
-                    strokeDashoffset={dashOff}
-                    pointerEvents="none"
-                    className="drop-shadow-md"
-                    style={{
-                      opacity: isEntering ? 0 : 1,
-                      transition: DONUT_SEGMENT_TRANSITION,
-                    }}
-                  />
-                );
-              })}
+              activeSegments.map((segment) => (
+                <circle
+                  key={`highlight-${segment.id}`}
+                  cx={COFFEE_DONUT_CENTER}
+                  cy={COFFEE_DONUT_CENTER}
+                  r={COFFEE_DONUT_RADIUS}
+                  transform={`rotate(-90 ${COFFEE_DONUT_CENTER} ${COFFEE_DONUT_CENTER})`}
+                  fill="none"
+                  stroke={segment.color}
+                  strokeWidth={COFFEE_DONUT_STROKE_WIDTH + 4}
+                  strokeLinecap="butt"
+                  pointerEvents="none"
+                  className="drop-shadow-md"
+                  style={{
+                    strokeDasharray: `${segment.dashLength} ${COFFEE_DONUT_CIRCUMFERENCE}`,
+                    strokeDashoffset: segment.dashOffset,
+                    opacity: 1,
+                    transition: DONUT_SEGMENT_TRANSITION,
+                  }}
+                />
+              ))}
           </svg>
 
           {/* Center Content Stack */}
