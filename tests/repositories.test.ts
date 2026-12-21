@@ -7,6 +7,7 @@ import {
   CoffeeRepository,
   TagRepository,
   ProfileRepository,
+  SettingsRepository,
   sanitizeProfile,
   MAX_AVATAR_EMOJI_LENGTH,
   TelemetryRepository,
@@ -575,6 +576,41 @@ describe("Guest Repositories, Serialization & Backup Export", () => {
       };
       renderToStaticMarkup(React.createElement(NullProbe));
       expect(capturedNullActiveId).toBeNull();
+    });
+  });
+
+  describe("SettingsRepository Explicit Notifications Preference", () => {
+    it("tracks explicit notifications preference independently from unrelated settings saves and storage clears", async () => {
+      const repo = new SettingsRepository(storageService);
+
+      // Fresh storage -> false
+      expect(repo.hasExplicitNotificationsPreference()).toBe(false);
+
+      // Unrelated settings save -> remains false
+      await repo.save({ ...DEFAULT_SETTINGS, workDurationMinutes: 50 });
+      expect(repo.hasExplicitNotificationsPreference()).toBe(false);
+
+      // Explicit opt-in/opt-out flag -> true
+      repo.markNotificationsPreferenceExplicit();
+      expect(repo.hasExplicitNotificationsPreference()).toBe(true);
+
+      // After storage clear (with fresh LocalStorageService cache) -> false
+      localStorage.clear();
+      const freshRepo = new SettingsRepository(new LocalStorageService());
+      expect(freshRepo.hasExplicitNotificationsPreference()).toBe(false);
+
+      // resetToDefaults() marks explicit preference -> true
+      await freshRepo.resetToDefaults();
+      expect(freshRepo.hasExplicitNotificationsPreference()).toBe(true);
+
+      // Legacy settings_v1 with notificationsEnabled: true and no explicit flag key -> true
+      localStorage.clear();
+      localStorage.setItem(
+        "pomodor:settings_v1",
+        JSON.stringify({ ...DEFAULT_SETTINGS, notificationsEnabled: true }),
+      );
+      const legacyRepo = new SettingsRepository(new LocalStorageService());
+      expect(legacyRepo.hasExplicitNotificationsPreference()).toBe(true);
     });
   });
 });

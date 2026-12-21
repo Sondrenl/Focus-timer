@@ -336,6 +336,36 @@ export class NotificationService {
     }
   }
 
+  async getExistingPushSubscription(): Promise<PushSubscription | null> {
+    if (this.destroyed || !this.isPushSupported()) return null;
+    try {
+      let reg: ServiceWorkerRegistration | null = null;
+      if (this.cachedRegistration?.active && this.cachedRegistration.active.state !== 'redundant') {
+        reg = this.cachedRegistration;
+      } else if (
+        typeof navigator !== 'undefined' &&
+        'serviceWorker' in navigator &&
+        typeof navigator.serviceWorker?.getRegistration === 'function'
+      ) {
+        const existing = await navigator.serviceWorker.getRegistration();
+        if (existing?.active && existing.active.state !== 'redundant') {
+          this.cachedRegistration = existing;
+          reg = existing;
+        }
+      }
+
+      if (reg?.pushManager) {
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) return sub;
+      }
+
+      const winPm = this.getWindowPushManager();
+      return winPm ? await winPm.getSubscription() : null;
+    } catch {
+      return null;
+    }
+  }
+
   async hasSubscriptionChanged(): Promise<boolean> {
     if (!this.isPushSupported() || !this.hasPermission()) return false;
     try {
@@ -539,17 +569,15 @@ export class NotificationService {
     return currentPromise;
   }
 
-  async unsubscribePush(unregisterFn?: () => Promise<unknown>): Promise<void> {
+  async unsubscribePush(unregisterFn?: (endpoint?: string) => Promise<unknown>): Promise<void> {
     this.unsubscribeEpoch++;
     this.resetPushStatus('unsubscribed');
     const unsubSubscribeEpoch = this.subscribeEpoch;
-    await clearPushRotationMeta();
+    const existingSub = await this.getExistingPushSubscription();
+    let capturedEndpoint = existingSub?.endpoint || undefined;
     if (this.subscribeEpoch !== unsubSubscribeEpoch) return;
 
-    if (unregisterFn) {
-      await unregisterFn().catch(() => {});
-    }
-
+    await clearPushRotationMeta();
     if (this.subscribeEpoch !== unsubSubscribeEpoch) return;
 
     const managers: PushManager[] = [];
@@ -564,10 +592,21 @@ export class NotificationService {
       try {
         const sub = await pm.getSubscription();
         if (this.subscribeEpoch !== unsubSubscribeEpoch) return;
-        if (sub) await sub.unsubscribe();
+        if (sub) {
+          if (!capturedEndpoint && sub.endpoint) {
+            capturedEndpoint = sub.endpoint;
+          }
+          await sub.unsubscribe();
+        }
       } catch {
         // Ignore browser unsubscribe errors
       }
+    }
+
+    if (this.subscribeEpoch !== unsubSubscribeEpoch) return;
+
+    if (unregisterFn) {
+      await unregisterFn(capturedEndpoint).catch(() => {});
     }
   }
 

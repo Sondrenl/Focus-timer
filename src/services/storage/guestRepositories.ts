@@ -317,6 +317,7 @@ export function sanitizeSettings(saved: Partial<UserSettings> | null | undefined
 
 export class SettingsRepository {
   private static readonly KEY = 'settings_v1';
+  private static readonly NOTIF_PREF_EXPLICIT_KEY = 'notifications_pref_explicit_v1';
   constructor(private storage: IStorageService) {}
 
   private sanitize(saved: Partial<UserSettings> | null): UserSettings {
@@ -326,6 +327,16 @@ export class SettingsRepository {
   getSync(): UserSettings {
     return this.sanitize(this.storage.getItem<Partial<UserSettings> | null>(SettingsRepository.KEY, null));
   }
+  hasExplicitNotificationsPreference(): boolean {
+    if (this.storage.getItem<boolean>(SettingsRepository.NOTIF_PREF_EXPLICIT_KEY, false) === true) {
+      return true;
+    }
+    const raw = this.storage.getItem<Partial<UserSettings> | null>(SettingsRepository.KEY, null);
+    return Boolean(raw && typeof raw === 'object' && raw.notificationsEnabled === true);
+  }
+  markNotificationsPreferenceExplicit(): void {
+    this.storage.setItem(SettingsRepository.NOTIF_PREF_EXPLICIT_KEY, true);
+  }
   async get(): Promise<UserSettings> {
     return this.getSync();
   }
@@ -334,6 +345,7 @@ export class SettingsRepository {
   }
   async resetToDefaults(): Promise<UserSettings> {
     this.storage.setItem(SettingsRepository.KEY, DEFAULT_SETTINGS);
+    this.markNotificationsPreferenceExplicit();
     return { ...DEFAULT_SETTINGS };
   }
 }

@@ -15,4 +15,4 @@
 - [ ] **Backend invariants** *(if `convex/` touched)*: Server-derived auth/ownership, validated & bounded inputs/queries, Convex AI guidelines followed
 - [ ] **Frontend & sync invariants** *(if `src/` touched)*: Guest/cloud isolation preserved, timer responsiveness & M3 tokens intact
 - [ ] **Edge / CSP invariants** *(if `worker/`, `public/_headers`, or `wrangler.json` touched)*: `/assets/*` 404 behavior, strict CSP, and prod/dev isolation intact
-- [ ] **Clean-room audit** *(optional — recommended for auth, timer/sync, hydration, Worker/CSP, or large refactors)*
+- [ ] **Clean-room audit** *(if the diff meets `clean-room-audit` criteria)*

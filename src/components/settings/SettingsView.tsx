@@ -5,7 +5,6 @@ import { DEFAULT_SETTINGS } from '../../types/settings';
 import { TimerDurationSection, FocusedDurationField } from './TimerDurationSection';
 import { AutomationSection } from './AutomationSection';
 import { SoundNotificationSection } from './SoundNotificationSection';
-import { DEVICE_ID } from '../../context/timer/timerPersistence';
 
 /**
  * Sanitizes a decimal string input to allow digits and at most one decimal point
@@ -45,6 +44,7 @@ export const SettingsView: React.FC = () => {
     notifications,
     pushStatus,
     syncPushSubscription,
+    unsubscribePushSubscription,
     isAuthenticated,
     isCloudWriteBlocked,
     convexSync,
@@ -253,11 +253,7 @@ export const SettingsView: React.FC = () => {
     setDailyGoalInput('120');
     safeUpdateSettings(DEFAULT_SETTINGS);
     safeUpdateProfile({ dailyGoalMinutes: 120 });
-    void notifications.unsubscribePush(
-      convexSync.isConvexConfigured && isAuthenticated
-        ? () => convexSync.mutations.unregisterPushSubscription({ deviceId: DEVICE_ID })
-        : undefined
-    );
+    void unsubscribePushSubscription();
     showSaved();
   };
 
@@ -320,6 +316,7 @@ export const SettingsView: React.FC = () => {
           disabled={isCloudWriteBlocked}
           pushStatus={pushStatus}
           isPushAuthenticated={convexSync.isConvexConfigured && isAuthenticated}
+          otherPushDeviceCount={convexSync.devicePushStatus?.otherDeviceCount ?? 0}
           onSyncPush={() =>
             isCloudWriteBlocked
               ? Promise.resolve({
@@ -332,11 +329,7 @@ export const SettingsView: React.FC = () => {
           onUnsubscribePush={() =>
             isCloudWriteBlocked
               ? Promise.resolve()
-              : notifications.unsubscribePush(
-                  convexSync.isConvexConfigured && isAuthenticated
-                    ? () => convexSync.mutations.unregisterPushSubscription({ deviceId: DEVICE_ID })
-                    : undefined
-                )
+              : unsubscribePushSubscription()
           }
           onScheduleTestPush={() =>
             isCloudWriteBlocked
