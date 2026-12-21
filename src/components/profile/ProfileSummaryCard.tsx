@@ -139,9 +139,16 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
     <>
       <Card variant="filled" className="p-6 bg-md-surface-container-low border border-md-outline-variant/20 flex flex-col gap-5">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left">
-          {/* Avatar Icon with single Edit Profile overlay button */}
-          <div className="relative group">
-            <div className="w-20 h-20 rounded-3xl bg-md-primary/10 border-2 border-md-primary/30 flex items-center justify-center shadow-xs select-none overflow-hidden">
+          {/* Clickable Avatar Icon with compact Edit pen badge */}
+          <button
+            type="button"
+            onClick={openEditModal}
+            disabled={isHydrating}
+            title="Edit Profile"
+            aria-label="Edit Profile"
+            className="relative group rounded-3xl focus:outline-none focus-visible:ring-2 focus-visible:ring-md-primary focus-visible:ring-offset-2 transition-transform active:scale-95 disabled:opacity-50 disabled:pointer-events-none shrink-0"
+          >
+            <div className="w-20 h-20 rounded-3xl bg-md-primary/10 border-2 border-md-primary/30 group-hover:border-md-primary/60 flex items-center justify-center shadow-xs select-none overflow-hidden transition-colors">
               {isProfileSkeleton ? (
                 isOfflineUnavailable ? (
                   <User className="w-10 h-10 text-md-outline" aria-hidden="true" />
@@ -162,17 +169,13 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
                 />
               )}
             </div>
-            <button
-              type="button"
-              onClick={openEditModal}
-              disabled={isHydrating}
-              className="absolute -bottom-2 -right-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-md-primary text-md-on-primary hover:bg-[#584192] transition-colors shadow-sm disabled:opacity-50 disabled:pointer-events-none"
-              title="Edit Profile"
-              aria-label="Edit Profile"
+            <span
+              aria-hidden="true"
+              className="w-7 h-7 flex items-center justify-center rounded-full bg-md-primary text-md-on-primary ring-2 ring-md-surface-container-low shadow-xs absolute -bottom-1 -right-1 group-hover:bg-[#584192] transition-colors"
             >
-              <Edit2 className="w-4 h-4" />
-            </button>
-          </div>
+              <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+          </button>
 
           <div className="flex-1 w-full">
             <div className="flex flex-col items-center sm:items-start">

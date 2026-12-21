@@ -5,9 +5,9 @@ import { sanitizeHexColor } from '../../utils/colors';
 export const COFFEE_DONUT_VIEWBOX_SIZE = 280;
 export const COFFEE_DONUT_CENTER = 140;
 export const COFFEE_DONUT_RADIUS = 122;
+export const COFFEE_DONUT_CIRCUMFERENCE = 2 * Math.PI * COFFEE_DONUT_RADIUS;
 export const COFFEE_DONUT_STROKE_WIDTH = 11;
-export const COFFEE_DONUT_GROUP_THRESHOLD = 20;
-export const COFFEE_DONUT_ROUND_CAP_LIMIT = 16;
+export const COFFEE_DONUT_PILL_MAX = 19;
 export const DEFAULT_COFFEE_COLOR = '#8D6E63';
 
 export interface CoffeeDonutSegment {
@@ -15,30 +15,13 @@ export interface CoffeeDonutSegment {
   tagId: string | null;
   label: string;
   color: string;
-  path: string;
-  isFullCircle?: boolean;
+  dashLength: number;
+  dashOffset: number;
+  startRatio: number;
+  endRatio: number;
+  isLast: boolean;
+  linecap: 'round' | 'butt';
   count: number;
-}
-
-function polarToCartesian(center: number, radius: number, angleDeg: number) {
-  const rad = (angleDeg * Math.PI) / 180;
-  return {
-    x: center + radius * Math.cos(rad),
-    y: center + radius * Math.sin(rad),
-  };
-}
-
-function describeClockwiseArc(
-  center: number,
-  radius: number,
-  startAngleDeg: number,
-  endAngleDeg: number
-): string {
-  const start = polarToCartesian(center, radius, startAngleDeg);
-  const end = polarToCartesian(center, radius, endAngleDeg);
-  const sweepDeg = endAngleDeg - startAngleDeg;
-  const largeArcFlag = sweepDeg > 180 ? 1 : 0;
-  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArcFlag} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
 }
 
 function resolveTagMeta(
@@ -61,11 +44,11 @@ function resolveTagMeta(
 }
 
 /**
- * Computes clockwise SVG donut segments starting at 12 o'clock (-90°).
+ * Computes clockwise SVG `<circle>` dash segments starting at 12 o'clock:
  * - 0 cups: empty array (track ring only).
- * - 1 cup: single full-circle segment.
- * - 2..20 cups: one segment per logged cup with crisp spacing.
- * - >20 cups: proportional tag-grouped segments so arcs remain legible up to 50/day.
+ * - 1 cup: single full circle.
+ * - 2..19 cups: newest-first rounded pills so newly added cups always appear on the right side.
+ * - >= 20 cups: seamless continuous tag-grouped line segments matching TagDistributionDonut.
  */
 export function computeCoffeeDonutSegments(
   cups: CoffeeCup[],
@@ -84,42 +67,47 @@ export function computeCoffeeDonutSegments(
         tagId: meta.tagId,
         label: `Cup #1: ${meta.name}`,
         color: meta.color,
-        path: '',
-        isFullCircle: true,
+        dashLength: COFFEE_DONUT_CIRCUMFERENCE,
+        dashOffset: 0,
+        startRatio: 0,
+        endRatio: 1,
+        isLast: true,
+        linecap: 'round',
         count: 1,
       },
     ];
   }
 
-  // Per-cup segments for normal daily counts
-  if (total <= COFFEE_DONUT_GROUP_THRESHOLD) {
-    const stepDeg = 360 / total;
-    const useRoundCaps = total <= COFFEE_DONUT_ROUND_CAP_LIMIT;
-    const gapDeg = useRoundCaps
-      ? Math.min(10, Math.max(7.5, stepDeg * 0.25))
-      : Math.min(4, Math.max(2, 360 / (total * 8)));
+  // Per-cup rounded pills up through 19 cups, ordered newest-first (12 o'clock -> clockwise right side)
+  if (total <= COFFEE_DONUT_PILL_MAX) {
+    const orderedCups = [...cups].reverse();
+    const sliceLength = COFFEE_DONUT_CIRCUMFERENCE / total;
+    // Account for highlight strokeWidth (11 + 4 = 15px) rounded caps so pills keep a crisp gap even at 19 cups
+    const centerGapPx = Math.min(24, Math.max(19.5, sliceLength * 0.25));
 
-    return cups.map((cup, idx) => {
+    return orderedCups.map((cup, idx) => {
       const meta = resolveTagMeta(cup.tagId, tags);
-      const startDeg = -90 + idx * stepDeg + gapDeg / 2;
-      const endDeg = Math.max(startDeg + 0.5, -90 + (idx + 1) * stepDeg - gapDeg / 2);
+      const dashLength = Math.max(4, sliceLength - centerGapPx);
+      const dashOffset = -(idx * sliceLength + centerGapPx / 2);
+      const startRatio = idx / total;
+      const isLast = idx === total - 1;
       return {
         id: cup.id,
         tagId: meta.tagId,
-        label: `Cup #${idx + 1}: ${meta.name}`,
+        label: `Cup #${total - idx}: ${meta.name}`,
         color: meta.color,
-        path: describeClockwiseArc(
-          COFFEE_DONUT_CENTER,
-          COFFEE_DONUT_RADIUS,
-          startDeg,
-          endDeg
-        ),
+        dashLength,
+        dashOffset,
+        startRatio,
+        endRatio: isLast ? 1 : (idx + 1) / total,
+        isLast,
+        linecap: 'round',
         count: 1,
       };
     });
   }
 
-  // Tag-grouped proportional segments above 20 cups
+  // Tag-grouped seamless continuous line segments at 20+ cups
   const grouped = new Map<
     string | null,
     { tagId: string | null; name: string; color: string; count: number }
@@ -135,41 +123,65 @@ export function computeCoffeeDonutSegments(
   }
 
   const entries = [...grouped.values()].sort((a, b) => b.count - a.count);
-  if (entries.length === 1) {
-    const only = entries[0];
-    return [
-      {
-        id: `group-${only.tagId ?? 'untagged'}`,
-        tagId: only.tagId,
-        label: `${only.name}: ${only.count} cups`,
-        color: only.color,
-        path: '',
-        isFullCircle: true,
-        count: only.count,
-      },
-    ];
-  }
+  let accumulatedRatio = 0;
 
-  const gapDeg = 2.5;
-  let cursorDeg = -90;
-  return entries.map((entry) => {
-    const sliceDeg = (entry.count / total) * 360;
-    const effectiveGap = Math.min(gapDeg, sliceDeg * 0.35);
-    const startDeg = cursorDeg + effectiveGap / 2;
-    const endDeg = Math.max(startDeg + 0.5, cursorDeg + sliceDeg - effectiveGap / 2);
-    cursorDeg += sliceDeg;
+  return entries.map((entry, idx) => {
+    const ratio = entry.count / total;
+    const startRatio = accumulatedRatio;
+    const isLast = idx === entries.length - 1;
+    const endRatio = isLast ? 1 : accumulatedRatio + ratio;
+    // Tiny 0.4px overlap prevents subpixel anti-aliasing seams between adjacent slices
+    const dashLength =
+      ratio * COFFEE_DONUT_CIRCUMFERENCE + (entries.length > 1 ? 0.4 : 0);
+    const dashOffset = -(accumulatedRatio * COFFEE_DONUT_CIRCUMFERENCE);
+    accumulatedRatio += ratio;
+
     return {
       id: `group-${entry.tagId ?? 'untagged'}`,
       tagId: entry.tagId,
       label: `${entry.name}: ${entry.count} ${entry.count === 1 ? 'cup' : 'cups'}`,
       color: entry.color,
-      path: describeClockwiseArc(
-        COFFEE_DONUT_CENTER,
-        COFFEE_DONUT_RADIUS,
-        startDeg,
-        endDeg
-      ),
+      dashLength,
+      dashOffset,
+      startRatio,
+      endRatio,
+      isLast,
+      linecap: 'butt',
       count: entry.count,
     };
   });
+}
+
+/**
+ * Polar hit-test helper matching TagDistributionDonut so clicking/hovering anywhere
+ * on the donut ring resolves the segment without focusable SVG bounding-box outlines.
+ */
+export function findCoffeeDonutSegmentAtPoint(params: {
+  dx: number;
+  dy: number;
+  radiusPx: number;
+  segments: CoffeeDonutSegment[];
+}): CoffeeDonutSegment | null {
+  const { dx, dy, radiusPx, segments } = params;
+  if (segments.length === 0 || radiusPx <= 0) return null;
+
+  const svgDist = Math.hypot(dx, dy) * (COFFEE_DONUT_CENTER / radiusPx);
+  const innerThreshold = COFFEE_DONUT_RADIUS - COFFEE_DONUT_STROKE_WIDTH / 2 - 10;
+  const outerThreshold = COFFEE_DONUT_RADIUS + COFFEE_DONUT_STROKE_WIDTH / 2 + 10;
+
+  if (svgDist < innerThreshold || svgDist > outerThreshold) {
+    return null;
+  }
+
+  let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+  if (deg < 0) deg += 360;
+  const ratio = deg / 360;
+
+  return (
+    segments.find((slice) =>
+      slice.isLast
+        ? ratio >= slice.startRatio && ratio <= 1.001
+        : ratio >= slice.startRatio && ratio < slice.endRatio
+    ) ?? null
+  );
 }
