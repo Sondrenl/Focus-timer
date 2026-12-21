@@ -86,7 +86,7 @@ export const TagFormModal: React.FC<TagFormModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={tagToEdit ? 'Edit Focus Tag' : 'Create New Focus Tag'}
+      title={tagToEdit ? 'Edit Tag' : 'Create New Tag'}
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5 md:gap-5">
         <Input

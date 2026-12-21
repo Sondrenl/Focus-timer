@@ -86,7 +86,7 @@ export const MonthActivityView: React.FC<MonthActivityViewProps> = ({ activityBa
   if (totalFocusSeconds === 0) {
     return (
       <div className="text-center py-8 text-xs text-md-outline">
-        No focus sessions logged in {monthName}.
+        No sessions logged in {monthName}.
       </div>
     );
   }

@@ -96,8 +96,8 @@ describe("Web Push Backend & Declarative Push", () => {
       web_push: 8030,
       mutable: false,
       notification: {
-        title: "Pomodor — Focus session complete",
-        body: "Your focus timer has finished. Time for a break.",
+        title: "Focus Timer — Session complete",
+        body: "Your session has finished. Time for a break.",
         navigate: "https://focus.namlos.studio/",
         icon: "https://focus.namlos.studio/icon-192.png",
         badge: "https://focus.namlos.studio/badge-72.png",

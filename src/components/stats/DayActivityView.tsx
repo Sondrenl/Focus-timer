@@ -71,7 +71,7 @@ export const DayActivityView: React.FC<DayActivityViewProps> = ({
   if (totalDaySeconds === 0) {
     return (
       <div className="text-center py-8 text-xs text-md-outline">
-        No focus sessions logged for this day.
+        No sessions logged for this day.
       </div>
     );
   }

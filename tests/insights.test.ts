@@ -94,7 +94,7 @@ describe('generateAllPeriodInsights & tiered insight selection', () => {
     expect(insight).not.toBeNull();
     expect(insight!.type).toBe('daily-summary');
     expect(insight!.tier).toBe(3);
-    expect(insight!.headline).toContain('1 Pomodoro');
+    expect(insight!.headline).toContain('1 session');
     expect(insight!.headline).toContain('1 cup');
   });
 

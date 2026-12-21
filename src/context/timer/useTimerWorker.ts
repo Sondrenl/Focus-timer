@@ -87,13 +87,13 @@ export const useTimerWorker = ({
     if (typeof document === 'undefined') return;
 
     if (isSkeleton) {
-      document.title = 'Pomodor - Focus timer';
+      document.title = 'Focus Timer';
       return;
     }
 
     const mode =
       sessionType === 'WORK'
-        ? 'Focus'
+        ? 'Session'
         : sessionType === 'SHORT_BREAK'
         ? 'Short Break'
         : 'Long Break';
@@ -106,7 +106,7 @@ export const useTimerWorker = ({
     } else if (status === 'COMPLETED') {
       document.title = `${mode} Completed!`;
     } else {
-      document.title = 'Pomodor - Focus timer';
+      document.title = 'Focus Timer';
     }
   }, [status, remainingSeconds, sessionType, isSkeleton]);
 

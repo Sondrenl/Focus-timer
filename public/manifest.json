@@ -1,7 +1,7 @@
 {
-  "name": "Pomodor — Focus Timer",
-  "short_name": "Pomodor",
-  "description": "Clean, distraction-free Pomodoro focus timer with deep statistics and customizable tags.",
+  "name": "Focus Timer",
+  "short_name": "Focus Timer",
+  "description": "Clean, distraction-free session timer with deep statistics and customizable tags.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#fdfbff",

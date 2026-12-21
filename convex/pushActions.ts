@@ -162,13 +162,13 @@ function resolveAppOrigin(subOrigin?: string): string {
 function getCompletionCopy(sessionType: "WORK" | "SHORT_BREAK" | "LONG_BREAK") {
   if (sessionType === "WORK") {
     return {
-      title: "Pomodor — Focus session complete",
-      body: "Your focus timer has finished. Time for a break.",
+      title: "Focus Timer — Session complete",
+      body: "Your session has finished. Time for a break.",
     };
   }
   return {
-    title: "Pomodor — Break session complete",
-    body: "Your break timer has finished. Time for a focus session.",
+    title: "Focus Timer — Break complete",
+    body: "Your break has finished. Time for a new session.",
   };
 }
 
@@ -436,8 +436,8 @@ export const sendTestPush = internalAction({
       buildPayload: (appOrigin, silent) => ({
         web_push: 8030,
         notification: {
-          title: "Pomodor — Test push alert",
-          body: "Background & lock-screen push notifications are active.",
+          title: "Focus Timer — Test notification",
+          body: "Notifications are working on this device.",
           navigate: `${appOrigin}/`,
           icon: `${appOrigin}/icon-192.png`,
           badge: `${appOrigin}/badge-72.png`,

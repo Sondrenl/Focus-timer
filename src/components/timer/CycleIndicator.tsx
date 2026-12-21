@@ -150,7 +150,7 @@ export const CycleIndicator: React.FC<CycleIndicatorProps> = ({
                     ? 'w-2.5 h-2.5 bg-md-primary/80'
                     : 'w-2.5 h-2.5 bg-md-outline-variant/60'
                 )}
-                title={`Focus Session ${num} of ${maxCycles}${isFocusDone ? ' (Completed)' : isFocusCurrent ? ' (Active)' : ''}`}
+                title={`Session ${num} of ${maxCycles}${isFocusDone ? ' (Completed)' : isFocusCurrent ? ' (Active)' : ''}`}
               />
 
               {/* In-between Break Dot */}

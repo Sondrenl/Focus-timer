@@ -177,7 +177,7 @@ export const TagManager: React.FC = () => {
                     <p className="text-[11px] text-md-on-surface-variant">
                       {isSessionsLoading
                         ? 'Syncing sessions...'
-                        : `${count} focus session${count === 1 ? '' : 's'} logged`}
+                        : `${count} session${count === 1 ? '' : 's'} logged`}
                     </p>
                   </div>
                 </div>
