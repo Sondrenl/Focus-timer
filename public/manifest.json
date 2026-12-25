@@ -4,8 +4,8 @@
   "description": "Clean, distraction-free session timer with deep statistics and customizable tags.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fdfbff",
-  "theme_color": "#fdfbff",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "icons": [
     {
       "src": "/favicon.svg",

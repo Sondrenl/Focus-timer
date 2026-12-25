@@ -24,16 +24,16 @@ const INSIGHT_ICONS: Record<
   NonNullable<InterestingStat['iconName']>,
   { Icon: LucideIcon; color: string; bg: string }
 > = {
-  coffee: { Icon: Coffee, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-700/10' },
-  zap: { Icon: Zap, color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-600/10' },
-  'trending-up': { Icon: TrendingUp, color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-600/10' },
-  target: { Icon: Target, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-600/10' },
-  flame: { Icon: Flame, color: 'text-orange-600 dark:text-orange-400', bg: 'bg-orange-600/10' },
-  layers: { Icon: Layers, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-600/10' },
-  sparkles: { Icon: Sparkles, color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-600/10' },
-  calendar: { Icon: Calendar, color: 'text-sky-600 dark:text-sky-400', bg: 'bg-sky-600/10' },
-  award: { Icon: Award, color: 'text-amber-500 dark:text-amber-300', bg: 'bg-amber-500/10' },
-  'battery-charging': { Icon: BatteryCharging, color: 'text-teal-600 dark:text-teal-400', bg: 'bg-teal-600/10' },
+  coffee: { Icon: Coffee, color: 'text-amber-700', bg: 'bg-amber-700/10' },
+  zap: { Icon: Zap, color: 'text-amber-600', bg: 'bg-amber-600/10' },
+  'trending-up': { Icon: TrendingUp, color: 'text-emerald-600', bg: 'bg-emerald-600/10' },
+  target: { Icon: Target, color: 'text-blue-600', bg: 'bg-blue-600/10' },
+  flame: { Icon: Flame, color: 'text-orange-600', bg: 'bg-orange-600/10' },
+  layers: { Icon: Layers, color: 'text-purple-600', bg: 'bg-purple-600/10' },
+  sparkles: { Icon: Sparkles, color: 'text-emerald-600', bg: 'bg-emerald-600/10' },
+  calendar: { Icon: Calendar, color: 'text-sky-600', bg: 'bg-sky-600/10' },
+  award: { Icon: Award, color: 'text-amber-500', bg: 'bg-amber-500/10' },
+  'battery-charging': { Icon: BatteryCharging, color: 'text-teal-600', bg: 'bg-teal-600/10' },
 };
 
 export const SmartInsightPanel: React.FC<SmartInsightPanelProps> = ({ insight }) => {

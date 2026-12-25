@@ -81,7 +81,7 @@ export const StatisticsView: React.FC = () => {
       </div>
 
       {auth.isTokenExpired && (
-        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-amber-900 dark:text-amber-200">
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-amber-900">
           <div>
             <p className="text-sm font-bold">Google Session Expired</p>
             <p className="text-xs opacity-90 mt-0.5">

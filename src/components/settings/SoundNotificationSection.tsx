@@ -322,7 +322,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
         text: notifMessage.text,
         className:
           notifMessage.tone === 'error'
-            ? 'text-rose-600 dark:text-rose-400'
+            ? 'text-rose-600'
             : 'text-md-primary font-medium',
       };
     }
@@ -330,13 +330,13 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
       if (pushStatus === 'unsupported') {
         return {
           text: "Notifications aren't supported in this browser.",
-          className: 'text-rose-600 dark:text-rose-400',
+          className: 'text-rose-600',
         };
       }
       if (pushStatus === 'error' || pushStatus === 'unconfigured') {
         return {
           text: "Notifications couldn't connect right now. Check your connection and try turning them off and on again.",
-          className: 'text-rose-600 dark:text-rose-400',
+          className: 'text-rose-600',
         };
       }
     }

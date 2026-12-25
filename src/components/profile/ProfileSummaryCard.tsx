@@ -171,7 +171,7 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
             </div>
             <span
               aria-hidden="true"
-              className="w-7 h-7 flex items-center justify-center rounded-full bg-md-primary text-md-on-primary ring-2 ring-md-surface-container-low shadow-xs absolute -bottom-1 -right-1 group-hover:bg-[#584192] transition-colors"
+              className="w-7 h-7 flex items-center justify-center rounded-full bg-md-primary text-md-on-primary ring-2 ring-md-surface-container-low shadow-xs absolute -bottom-1 -right-1 group-hover:bg-md-primary-hover transition-colors"
             >
               <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
             </span>

@@ -18,8 +18,8 @@ export const Button: React.FC<ButtonProps> = ({
   const baseStyles = 'inline-flex items-center justify-center font-medium transition-all duration-200 active:scale-95 disabled:opacity-50 disabled:pointer-events-none select-none';
 
   const variants = {
-    filled: 'bg-md-primary text-md-on-primary hover:bg-[#584192] shadow-sm hover:shadow active:shadow-none',
-    tonal: 'bg-md-secondary-container text-md-on-secondary-container hover:bg-[#ded3ee]',
+    filled: 'bg-md-primary text-md-on-primary hover:bg-md-primary-hover shadow-sm hover:shadow active:shadow-none',
+    tonal: 'bg-md-secondary-container text-md-on-secondary-container hover:bg-md-secondary-container-hover',
     outlined: 'border border-md-outline text-md-primary hover:bg-md-primary/5 active:bg-md-primary/10',
     text: 'text-md-primary hover:bg-md-primary/10 active:bg-md-primary/15',
     elevated: 'bg-md-surface-container-low text-md-primary shadow-elevation-1 hover:shadow-elevation-2 active:shadow-elevation-1',

@@ -4,6 +4,7 @@ Focus Timer is a local-first Pomodoro timer and caffeine tracker PWA backed by a
 
 - **Domain invariants**: Read [`.agents/rules/domain-invariants.md`](.agents/rules/domain-invariants.md) for non-negotiable backend, frontend, edge, persistence, and testing guarantees.
 - **Subsystem map**: Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) when you need ownership boundaries across frontend contexts, sync, Convex, and Cloudflare Workers.
+- **Visual design system**: Read [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) when designing or modifying UI components, tokens, layouts, or visual styles.
 
 ## Engineering Rules
 
