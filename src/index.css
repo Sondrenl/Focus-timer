@@ -3,12 +3,14 @@
 @theme {
   /* Material Design 3 Bright, Luminous Cotton Palette tokens */
   --color-md-primary: #6750A4;
+  --color-md-primary-hover: #584192;
   --color-md-on-primary: #FFFFFF;
   --color-md-primary-container: #EADDFF;
   --color-md-on-primary-container: #21005D;
   --color-md-secondary: #625B71;
   --color-md-on-secondary: #FFFFFF;
   --color-md-secondary-container: #E8DEF8;
+  --color-md-secondary-container-hover: #DED3EE;
   --color-md-on-secondary-container: #1D192B;
   --color-md-tertiary: #7D5260;
   --color-md-on-tertiary: #FFFFFF;
@@ -75,21 +77,6 @@
   font-display: swap;
   src: url('./assets/fonts/droid-sans-mono-latin.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-:root {
-  /* Material Design 3 Dynamic Token Variables - Bright, Luminous Cotton Palette */
-  --md-sys-color-primary: #6750a4;
-  --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #eaddff;
-  --md-sys-color-on-primary-container: #21005d;
-  --md-sys-color-surface: #ffffff;
-  --md-sys-color-on-surface: #1e1b16;
-  --md-sys-color-surface-container-low: #ffffff;
-  --md-sys-color-surface-container: #f5f6f8;
-  --md-sys-color-surface-container-high: #eeeff3;
-  --md-sys-color-outline: #71717a;
-  --md-sys-color-outline-variant: #e5e7eb;
 }
 
 *,

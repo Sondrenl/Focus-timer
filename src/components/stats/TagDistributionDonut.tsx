@@ -180,7 +180,7 @@ export const TagDistributionDonut: React.FC<TagDistributionDonutProps> = ({
             cy={center}
             r={radius}
             fill="none"
-            stroke="#EDE7DC"
+            stroke="var(--color-md-surface-container-highest, #E2E5EA)"
             strokeWidth={strokeWidth}
             className="opacity-40"
           />
