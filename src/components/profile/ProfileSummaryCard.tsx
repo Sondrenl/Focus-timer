@@ -179,7 +179,7 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
             <button
               onClick={openEditModal}
               disabled={isHydrating}
-              className="absolute -bottom-2 -right-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-md-primary text-md-on-primary hover:bg-[#584192] transition-colors shadow-sm disabled:opacity-50 disabled:pointer-events-none"
+              className="absolute -bottom-2 -right-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-md-primary text-md-on-primary hover:bg-md-primary-hover transition-colors shadow-sm disabled:opacity-50 disabled:pointer-events-none"
               title="Change Avatar & Profile"
               aria-label="Change Avatar & Profile"
             >

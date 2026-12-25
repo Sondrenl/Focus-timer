@@ -121,7 +121,8 @@ npm run format:check  # Check formatting with Biome (`npm run format` to apply)
 ├── AGENTS.md               # Engineering principles, verification gates, and deployment boundaries
 ├── .agents/                # Scoped domain invariants and on-demand agent skills
 ├── docs/
-│   └── ARCHITECTURE.md     # Subsystem ownership map and deployment topology
+│   ├── ARCHITECTURE.md     # Subsystem ownership map and deployment topology
+│   └── DESIGN_SYSTEM.md    # Luminous Cotton M3 visual design language & app style guide
 ├── public/                 # Static assets, Web App Manifest, Service Worker, CSP/cache _headers
 ├── worker/
 │   └── index.ts            # Cloudflare Worker asset/SPA routing & 404 stale-chunk handling

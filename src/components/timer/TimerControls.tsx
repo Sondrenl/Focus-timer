@@ -42,7 +42,7 @@ export const TimerControls: React.FC<TimerControlsProps> = ({
           type="button"
           disabled={disabled}
           onClick={onToggleStartPause}
-          className="flex items-center justify-center w-20 h-20 rounded-full bg-md-primary text-md-on-primary hover:bg-[#584192] shadow-elevation-2 hover:shadow-elevation-3 transition-all duration-200 active:scale-95 text-lg group disabled:opacity-60 disabled:pointer-events-none"
+          className="flex items-center justify-center w-20 h-20 rounded-full bg-md-primary text-md-on-primary hover:bg-md-primary-hover shadow-elevation-2 hover:shadow-elevation-3 transition-all duration-200 active:scale-95 text-lg group disabled:opacity-60 disabled:pointer-events-none"
           aria-label={isRunning ? 'Pause timer' : 'Start timer'}
         >
           {isRunning ? (

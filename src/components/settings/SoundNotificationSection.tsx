@@ -286,7 +286,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
         text: otherDevicesActive
           ? `Requires Add to Home Screen on iOS, or a supported desktop/Android browser — ${formatOtherDevicesNote(otherPushDeviceCount)}`
           : 'Requires Add to Home Screen on iOS, or a supported desktop/Android browser',
-        className: 'text-amber-600 dark:text-amber-400',
+        className: 'text-amber-600',
       };
     }
     if (permissionState === 'denied') {
@@ -294,7 +294,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
         text: otherDevicesActive
           ? `Blocked in this browser — enable Notifications in your browser site settings. ${formatOtherDevicesNote(otherPushDeviceCount)}`
           : 'Blocked in this browser — enable Notifications in your browser site settings',
-        className: 'text-rose-600 dark:text-rose-400',
+        className: 'text-rose-600',
       };
     }
     if (effectiveNotificationsEnabled) {
@@ -307,31 +307,31 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
                   : `${otherPushDeviceCount} other browsers/devices`
               })`
             : 'Background Web Push active in this browser — delivers on locked screens & watches',
-          className: 'text-emerald-600 dark:text-emerald-400',
+          className: 'text-emerald-600',
         };
       }
       if (!isPushAuthenticated) {
         return {
           text: 'Foreground alerts active in this browser — sign in for lock-screen push',
-          className: 'text-emerald-600 dark:text-emerald-400',
+          className: 'text-emerald-600',
         };
       }
       if (pushStatus === 'unconfigured') {
         return {
           text: 'Permission granted — waiting for server push configuration',
-          className: 'text-amber-600 dark:text-amber-400',
+          className: 'text-amber-600',
         };
       }
       if (pushStatus === 'error') {
         return {
           text: 'Background push failed to connect — foreground alerts remain active',
-          className: 'text-amber-600 dark:text-amber-400',
+          className: 'text-amber-600',
         };
       }
       if (pushStatus === 'unsupported') {
         return {
           text: 'Background push unsupported here — foreground alerts active in this browser',
-          className: 'text-amber-600 dark:text-amber-400',
+          className: 'text-amber-600',
         };
       }
       return {
