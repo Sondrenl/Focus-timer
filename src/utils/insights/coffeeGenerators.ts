@@ -213,8 +213,8 @@ export function generateCoffeeInsights(
         id: 'fuel-efficiency',
         type: 'fuel-efficiency',
         badge: 'Fuel Efficiency',
-        headline: `${ratio} Pomodoros per cup of coffee`,
-        description: `You powered through ${sessions.length} focus sessions on ${coffeeCups.length} ${coffeeCups.length === 1 ? 'cup' : 'cups'}, averaging one cup every ${formatDurationHoursMins(Math.round(totalFocusSeconds / coffeeCups.length))}.`,
+        headline: `${ratio} sessions per cup of coffee`,
+        description: `You powered through ${sessions.length} sessions on ${coffeeCups.length} ${coffeeCups.length === 1 ? 'cup' : 'cups'}, averaging one cup every ${formatDurationHoursMins(Math.round(totalFocusSeconds / coffeeCups.length))}.`,
         iconName: 'zap',
         score: 86,
       });

@@ -216,14 +216,14 @@ export function generateCoreFocusInsights(
         id: 'marathon-streak',
         type: 'marathon-streak',
         badge: 'Deep Flow State',
-        headline: `Marathon Flow: ${maxConsecutiveWorkStreak} consecutive Pomodoros`,
-        description: `You maintained a continuous run of ${maxConsecutiveWorkStreak} focus sessions (${formatDurationHoursMins(maxStreakSeconds)}) in deep concentration without breaking stride.`,
+        headline: `Marathon Flow: ${maxConsecutiveWorkStreak} consecutive sessions`,
+        description: `You maintained a continuous run of ${maxConsecutiveWorkStreak} sessions (${formatDurationHoursMins(maxStreakSeconds)}) in deep concentration without breaking stride.`,
         iconName: 'flame',
         score: 87,
       });
     }
 
-    // Case C: Sustainable Pomodoro Cadence (Regular breaks routinely taken)
+    // Case C: Sustainable Session Cadence (Regular breaks routinely taken)
     const breakSessionsCount = sessionPool.filter((s) => s.sessionType !== 'WORK').length;
     if (breakSessionsCount >= 3 && breakSessionsCount / sessions.length >= 0.4) {
       insights.push({
@@ -231,7 +231,7 @@ export function generateCoreFocusInsights(
         type: 'break-cadence',
         badge: 'Optimal Cadence',
         headline: 'Consistent cadence with regular recovery breaks',
-        description: `You routinely paired work blocks with rest intervals, sustaining clean focus across ${sessions.length} Pomodoro sessions.`,
+        description: `You routinely paired work blocks with rest intervals, sustaining clean focus across ${sessions.length} sessions.`,
         iconName: 'sparkles',
         score: 85,
       });
@@ -362,7 +362,7 @@ export function generateCoreFocusInsights(
         type: 'focus-streak',
         badge: 'Consistency Streak',
         headline: `${maxStreak}-day daily focus streak!`,
-        description: `You maintained steady momentum across ${maxStreak} consecutive days with completed focus sessions.`,
+        description: `You maintained steady momentum across ${maxStreak} consecutive days with completed sessions.`,
         iconName: 'flame',
         score: 91,
       });
@@ -386,7 +386,7 @@ export function generateCoreFocusInsights(
       type: 'milestone',
       badge: 'Milestone Achieved',
       headline: 'Milestone: Surpassed 10 hours of deep work!',
-      description: `You logged ${formatDurationHoursMins(totalFocusSeconds)} across ${sessions.length} Pomodoro ${sessions.length === 1 ? 'session' : 'sessions'}. Outstanding focus!`,
+      description: `You logged ${formatDurationHoursMins(totalFocusSeconds)} across ${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}. Outstanding focus!`,
       iconName: 'award',
       score: 88,
     });
@@ -395,7 +395,7 @@ export function generateCoreFocusInsights(
       id: 'milestone',
       type: 'milestone',
       badge: 'Milestone Achieved',
-      headline: 'Milestone: 25+ Pomodoros completed!',
+      headline: 'Milestone: 25+ sessions completed!',
       description: `You achieved ${sessions.length} completed sessions (${formatDurationHoursMins(totalFocusSeconds)} total).`,
       iconName: 'award',
       score: 86,
@@ -565,7 +565,7 @@ export function generateSummaryAndTagInsights(
       id: 'focus-momentum',
       type: 'focus-momentum',
       badge: 'Focus Momentum',
-      headline: `Averaging ${avgSessionsPerDay} Pomodoros per active day`,
+      headline: `Averaging ${avgSessionsPerDay} sessions per active day`,
       description: `Across ${activeFocusDays} active days, you achieved ${formatDurationHoursMins(avgSecPerDay)} of focused work per day.`,
       iconName: 'flame',
       score: 76,
@@ -576,7 +576,7 @@ export function generateSummaryAndTagInsights(
   // 15. Daily Summary (For single day view)
   // -------------------------------------------------------------
   if (periodType === 'day' && (sessions.length > 0 || coffeeCups.length > 0)) {
-    const pomodoroWord = sessions.length === 1 ? 'Pomodoro' : 'Pomodoros';
+    const sessionWord = sessions.length === 1 ? 'session' : 'sessions';
     const cupWord = coffeeCups.length === 1 ? 'cup' : 'cups';
 
     if (sessions.length > 0 && coffeeCups.length > 0) {
@@ -584,7 +584,7 @@ export function generateSummaryAndTagInsights(
         id: 'daily-summary',
         type: 'daily-summary',
         badge: 'Day Summary',
-        headline: `${sessions.length} ${pomodoroWord} fueled by ${coffeeCups.length} ${cupWord} of coffee`,
+        headline: `${sessions.length} ${sessionWord} fueled by ${coffeeCups.length} ${cupWord} of coffee`,
         description: `You logged ${formatDurationHoursMins(totalFocusSeconds)} of deep work today. Great rhythm!`,
         iconName: 'sparkles',
         score: 99,
@@ -594,7 +594,7 @@ export function generateSummaryAndTagInsights(
         id: 'daily-summary',
         type: 'daily-summary',
         badge: 'Day Summary',
-        headline: `${sessions.length} ${pomodoroWord} completed (${formatDurationHoursMins(totalFocusSeconds)} focus)`,
+        headline: `${sessions.length} ${sessionWord} completed (${formatDurationHoursMins(totalFocusSeconds)} focus)`,
         description: 'Solid progress logged today without any coffee. Keep the momentum going!',
         iconName: 'sparkles',
         score: 99,
@@ -606,7 +606,7 @@ export function generateSummaryAndTagInsights(
         badge: 'Day Summary',
         headline: `${coffeeCups.length} ${cupWord} of coffee logged today`,
         description:
-          'Ready to channel that caffeine into your first Pomodoro session of the day?',
+          'Ready to channel that caffeine into your first session of the day?',
         iconName: 'coffee',
         score: 99,
       });
@@ -632,8 +632,8 @@ export function generateSummaryAndTagInsights(
         id: 'first-session-streak',
         type: 'focus-momentum',
         badge: 'Focus Progress',
-        headline: `${sessions.length} Pomodoro ${sessions.length === 1 ? 'session' : 'sessions'} logged`,
-        description: `Total focus time of ${formatDurationHoursMins(totalFocusSeconds)} in this time period. Continue logging to unlock deeper correlation patterns.`,
+        headline: `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'} logged`,
+        description: `Total session time of ${formatDurationHoursMins(totalFocusSeconds)} in this time period. Continue logging to unlock deeper correlation patterns.`,
         iconName: 'sparkles',
         score: 50,
       });
@@ -644,7 +644,7 @@ export function generateSummaryAndTagInsights(
         badge: 'Coffee Tracker',
         headline: `${coffeeCups.length} ${coffeeCups.length === 1 ? 'cup' : 'cups'} of coffee logged`,
         description:
-          'Pair your coffee breaks with focused Pomodoro intervals to unlock correlation insights!',
+          'Pair your coffee breaks with timed sessions to unlock correlation insights!',
         iconName: 'coffee',
         score: 50,
       });

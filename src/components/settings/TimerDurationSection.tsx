@@ -61,7 +61,7 @@ export const TimerDurationSection: React.FC<TimerDurationSectionProps> = ({
   const durationFields = [
     {
       key: 'workDurationMinutes' as const,
-      label: 'Focus Duration',
+      label: 'Session Duration',
       value: workInput,
       setter: setWorkInput,
       fieldId: 'work' as const,
@@ -142,10 +142,10 @@ export const TimerDurationSection: React.FC<TimerDurationSectionProps> = ({
           ))}
         </div>
 
-        {/* Long Break Interval */}
+        {/* Sessions before Long Break */}
         <div className="flex items-center justify-between pt-2 border-t border-md-outline-variant/15">
           <label htmlFor="timer-long-break-interval" className="text-sm font-semibold text-md-on-surface">
-            Long Break Interval
+            Sessions before Long Break
           </label>
           <div className="flex items-center gap-2">
             <input
@@ -162,7 +162,7 @@ export const TimerDurationSection: React.FC<TimerDurationSectionProps> = ({
               }}
               className="w-16 px-2.5 py-1.5 text-base md:text-sm bg-md-surface-container rounded-xl text-center font-bold text-md-on-surface border border-md-outline-variant/30 focus:border-md-primary focus:outline-none"
             />
-            <span className="text-xs text-md-on-surface-variant">cycles</span>
+            <span className="text-xs text-md-on-surface-variant">sessions</span>
           </div>
         </div>
       </Card>
@@ -174,7 +174,7 @@ export const TimerDurationSection: React.FC<TimerDurationSectionProps> = ({
             <Target className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-md-on-surface">Daily Focus Goal</h3>
+            <h3 className="text-base font-bold text-md-on-surface">Daily Goal</h3>
           </div>
         </div>
 

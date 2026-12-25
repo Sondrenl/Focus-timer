@@ -3,7 +3,8 @@ import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
-import { User, Edit2, Sparkles, CheckCircle2, Target } from 'lucide-react';
+import { AVATAR_ICON_OPTIONS, ProfileAvatar, resolveAvatarIconId } from '../ui/ProfileAvatar';
+import { User, Edit2, Sparkles, Target } from 'lucide-react';
 import { UserProfile } from '../../types/user';
 import { CompletedSession } from '../../types/session';
 import { Tag } from '../../types/tag';
@@ -11,11 +12,6 @@ import { formatDurationHoursMins } from '../../utils/formatters';
 import { toDateKey } from '../../utils/dates';
 import { useTodayKey } from '../../hooks/useTodayKey';
 import { getEffectiveSessionDate } from '../../utils/stats/focusStats';
-
-const AVATAR_EMOJI_OPTIONS = [
-  '🍅', '⚡', '☕', '🚀', '🧠', '🔥', '🎯', '📚', '💻', '🧘', '🌱', '⭐',
-  '🦊', '🐱', '🦉', '🐻', '🦁', '🐨', '🐼', '🦄', '🐝', '🐙', '🦖', '🍀',
-];
 
 interface ProfileSummaryCardProps {
   profile: UserProfile;
@@ -30,6 +26,7 @@ interface ProfileSummaryCardProps {
   isSessionsLoading?: boolean;
   isOfflineUnavailable?: boolean;
   userEmail?: string;
+  onEditGoal: () => void;
 }
 
 export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
@@ -45,6 +42,7 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
   isSessionsLoading = false,
   isOfflineUnavailable = false,
   userEmail,
+  onEditGoal,
 }) => {
   const displayName = profile.displayName || 'Focus Practitioner';
   const dailyGoalMinutes = profile.dailyGoalMinutes || 120;
@@ -52,33 +50,35 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editName, setEditName] = useState(displayName);
-  const [editEmoji, setEditEmoji] = useState(profile.avatarEmoji);
-  const [editGoalInput, setEditGoalInput] = useState(String(dailyGoalMinutes));
+  const [editAvatarIcon, setEditAvatarIcon] = useState(() =>
+    resolveAvatarIconId(profile.avatarEmoji) ?? ''
+  );
   const todayStr = useTodayKey();
 
   const [initialEditValues, setInitialEditValues] = useState<{
     displayName: string;
     avatarEmoji: string;
-    dailyGoalMinutes: number;
   }>({
     displayName,
-    avatarEmoji: profile.avatarEmoji,
-    dailyGoalMinutes,
+    avatarEmoji: resolveAvatarIconId(profile.avatarEmoji) ?? '',
   });
+
+  const canShowGooglePhoto = isAuthenticated || hasCachedCloudProfile;
+  const hasGooglePhoto =
+    canShowGooglePhoto &&
+    typeof profile.avatarUrl === 'string' &&
+    profile.avatarUrl.startsWith('https://');
 
   const openEditModal = () => {
     if (isHydrating) return;
     const initialName = profile.displayName || 'Focus Practitioner';
-    const initialEmoji = profile.avatarEmoji;
-    const initialGoal = profile.dailyGoalMinutes || 120;
+    const initialIcon = resolveAvatarIconId(profile.avatarEmoji) ?? '';
     setInitialEditValues({
       displayName: initialName,
-      avatarEmoji: initialEmoji,
-      dailyGoalMinutes: initialGoal,
+      avatarEmoji: initialIcon,
     });
     setEditName(initialName);
-    setEditEmoji(initialEmoji);
-    setEditGoalInput(String(initialGoal));
+    setEditAvatarIcon(initialIcon);
     setSaveError(null);
     setIsEditingProfile(true);
   };
@@ -87,21 +87,14 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
     e.preventDefault();
     if (isSaving || isHydrating) return;
     const safeDisplayName = editName.trim().slice(0, 50) || 'Focus Practitioner';
-    const safeEmoji = editEmoji.trim().slice(0, 32);
-    const parsedMinutes = parseInt(editGoalInput, 10);
-    const safeGoal = !Number.isNaN(parsedMinutes)
-      ? Math.max(1, Math.min(1440, Math.floor(parsedMinutes)))
-      : initialEditValues.dailyGoalMinutes;
+    const safeIcon = editAvatarIcon.trim().slice(0, 32);
 
     const patch: Partial<UserProfile> = {};
     if (safeDisplayName !== initialEditValues.displayName) {
       patch.displayName = safeDisplayName;
     }
-    if (safeEmoji !== initialEditValues.avatarEmoji) {
-      patch.avatarEmoji = safeEmoji;
-    }
-    if (safeGoal !== initialEditValues.dailyGoalMinutes) {
-      patch.dailyGoalMinutes = safeGoal;
+    if (safeIcon !== initialEditValues.avatarEmoji) {
+      patch.avatarEmoji = safeIcon;
     }
 
     setSaveError(null);
@@ -122,38 +115,40 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
 
   const workSessions = sessions.filter((s) => s.sessionType === 'WORK');
 
-  // Total Focus Time in seconds (Work sessions only)
-  const totalFocusSeconds = workSessions.reduce(
+  // Total Session Time in seconds (Work sessions only)
+  const totalSessionSeconds = workSessions.reduce(
     (acc, curr) => acc + Math.max(0, curr.durationSeconds),
     0
   );
 
-  // Today's Focus Time in minutes (local calendar date, matching Statistics exact-midnight attribution)
-  const todayFocusSeconds = workSessions
+  // Today's Session Time in minutes (local calendar date, matching Statistics exact-midnight attribution)
+  const todaySessionSeconds = workSessions
     .filter((s) => {
       const effectiveDate = getEffectiveSessionDate(s.completedAt, s.durationSeconds);
       return effectiveDate ? toDateKey(effectiveDate) === todayStr : false;
     })
     .reduce((acc, curr) => acc + Math.max(0, curr.durationSeconds), 0);
-  const todayFocusMinutes = Math.floor(todayFocusSeconds / 60);
+  const todaySessionMinutes = Math.floor(todaySessionSeconds / 60);
   const goalProgressPercent = Math.min(
     100,
-    Math.floor((todayFocusSeconds / (dailyGoalMinutes * 60)) * 100)
+    Math.floor((todaySessionSeconds / (dailyGoalMinutes * 60)) * 100)
   );
   const activeTagsCount = tags.filter((t) => !t.isArchived).length;
-  const parsedDraftGoal = parseInt(editGoalInput, 10);
-  const previewGoalMinutes =
-    !Number.isNaN(parsedDraftGoal) && parsedDraftGoal >= 1
-      ? Math.min(1440, parsedDraftGoal)
-      : dailyGoalMinutes;
 
   return (
     <>
       <Card variant="filled" className="p-6 bg-md-surface-container-low border border-md-outline-variant/20 flex flex-col gap-5">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left">
-          {/* Avatar Icon */}
-          <div className="relative group">
-            <div className="w-20 h-20 rounded-3xl bg-md-primary/10 border-2 border-md-primary/30 flex items-center justify-center text-3xl shadow-xs select-none overflow-hidden">
+          {/* Clickable Avatar Icon with compact Edit pen badge */}
+          <button
+            type="button"
+            onClick={openEditModal}
+            disabled={isHydrating}
+            title="Edit Profile"
+            aria-label="Edit Profile"
+            className="relative group rounded-3xl focus:outline-none focus-visible:ring-2 focus-visible:ring-md-primary focus-visible:ring-offset-2 transition-transform active:scale-95 disabled:opacity-50 disabled:pointer-events-none shrink-0"
+          >
+            <div className="w-20 h-20 rounded-3xl bg-md-primary/10 border-2 border-md-primary/30 group-hover:border-md-primary/60 flex items-center justify-center shadow-xs select-none overflow-hidden transition-colors">
               {isProfileSkeleton ? (
                 isOfflineUnavailable ? (
                   <User className="w-10 h-10 text-md-outline" aria-hidden="true" />
@@ -163,110 +158,98 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
                     aria-hidden="true"
                   />
                 )
-              ) : profile.avatarEmoji ? (
-                profile.avatarEmoji
-              ) : (isAuthenticated || hasCachedCloudProfile) && profile.avatarUrl && profile.avatarUrl.startsWith('https://') ? (
-                <img
-                  src={profile.avatarUrl}
-                  alt={displayName}
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
               ) : (
-                <User className="w-10 h-10 text-md-primary" />
+                <ProfileAvatar
+                  avatarEmoji={profile.avatarEmoji}
+                  avatarUrl={profile.avatarUrl}
+                  showGooglePhoto={canShowGooglePhoto}
+                  alt={displayName}
+                  iconClassName="w-10 h-10 text-md-primary"
+                  imgClassName="w-full h-full object-cover"
+                />
               )}
             </div>
-            <button
-              onClick={openEditModal}
-              disabled={isHydrating}
-              className="absolute -bottom-2 -right-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-md-primary text-md-on-primary hover:bg-md-primary-hover transition-colors shadow-sm disabled:opacity-50 disabled:pointer-events-none"
-              title="Change Avatar & Profile"
-              aria-label="Change Avatar & Profile"
+            <span
+              aria-hidden="true"
+              className="w-7 h-7 flex items-center justify-center rounded-full bg-md-primary text-md-on-primary ring-2 ring-md-surface-container-low shadow-xs absolute -bottom-1 -right-1 group-hover:bg-md-primary-hover transition-colors"
             >
-              <Edit2 className="w-4 h-4" />
-            </button>
-          </div>
+              <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+          </button>
 
           <div className="flex-1 w-full">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex flex-col items-center sm:items-start">
-                {isProfileSkeleton ? (
-                  isOfflineUnavailable ? (
-                    <>
-                      <h3 className="text-xl font-bold text-md-on-surface" aria-label="Profile name unavailable offline">
-                        —
-                      </h3>
-                      <span className="text-xs text-md-on-surface-variant mt-0.5">
-                        Offline — reconnect to load profile
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <div
-                        className="h-6 w-40 rounded-full bg-md-surface-container-highest animate-pulse"
-                        aria-label="Loading profile name"
-                      />
-                      <div
-                        className="h-4 w-32 rounded-full bg-md-surface-container-highest animate-pulse mt-1.5"
-                        aria-hidden="true"
-                      />
-                    </>
-                  )
+            <div className="flex flex-col items-center sm:items-start">
+              {isProfileSkeleton ? (
+                isOfflineUnavailable ? (
+                  <>
+                    <h3 className="text-xl font-bold text-md-on-surface" aria-label="Profile name unavailable offline">
+                      —
+                    </h3>
+                    <span className="text-xs text-md-on-surface-variant mt-0.5">
+                      Offline — reconnect to load profile
+                    </span>
+                  </>
                 ) : (
                   <>
-                    <h3 className="text-xl font-bold text-md-on-surface">
-                      {displayName}
-                    </h3>
-                    {(isAuthenticated || hasCachedCloudProfile) && userEmail ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-md-on-surface-variant font-mono mt-0.5">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" /> {userEmail}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-xs font-medium text-md-primary mt-0.5">
-                        <Sparkles className="w-3 h-3" /> Focus Account
-                      </span>
-                    )}
+                    <div
+                      className="h-6 w-40 rounded-full bg-md-surface-container-highest animate-pulse"
+                      aria-label="Loading profile name"
+                    />
+                    <div
+                      className="h-4 w-32 rounded-full bg-md-surface-container-highest animate-pulse mt-1.5"
+                      aria-hidden="true"
+                    />
                   </>
-                )}
-              </div>
-
-              <Button variant="outlined" size="sm" onClick={openEditModal} disabled={isHydrating}>
-                <Edit2 className="w-3.5 h-3.5 mr-1" />
-                Edit Profile
-              </Button>
+                )
+              ) : (
+                <>
+                  <h3 className="text-xl font-bold text-md-on-surface">
+                    {displayName}
+                  </h3>
+                  {canShowGooglePhoto && userEmail ? (
+                    <span className="text-xs text-md-on-surface-variant font-mono mt-0.5">
+                      {userEmail}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-md-primary mt-0.5">
+                      <Sparkles className="w-3 h-3" /> Guest Account
+                    </span>
+                  )}
+                </>
+              )}
             </div>
 
-            {/* Daily Goal Progress Bar with clear Edit Target button */}
+            {/* Daily Goal Progress Bar */}
             <div className="mt-4 p-3.5 rounded-2xl bg-md-surface-container/70 border border-md-outline-variant/15">
               <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
                 <span className="flex items-center gap-1.5 text-md-on-surface">
                   <Target className="w-4 h-4 text-md-primary" />
-                  Today's Focus Target
+                  Today's Goal
                 </span>
                 <div className="flex items-center gap-2">
                   {isSessionsLoading || isProfileSkeleton ? (
                     isOfflineUnavailable ? (
                       <span
                         className="text-md-on-surface-variant font-mono"
-                        aria-label="Focus progress unavailable offline"
+                        aria-label="Goal progress unavailable offline"
                       >
                         —
                       </span>
                     ) : (
                       <span
                         className="inline-block h-4 w-24 rounded-full bg-md-surface-container-highest animate-pulse"
-                        aria-label="Syncing focus progress"
+                        aria-label="Syncing goal progress"
                       />
                     )
                   ) : (
                     <span className="text-md-on-surface-variant font-mono">
-                      {todayFocusMinutes}m / {dailyGoalMinutes}m ({goalProgressPercent}%)
+                      {todaySessionMinutes}m / {dailyGoalMinutes}m
                     </span>
                   )}
                   <button
-                    onClick={openEditModal}
-                    disabled={isHydrating}
-                    className="min-h-[44px] px-2.5 py-1 text-xs font-bold text-md-primary hover:underline ml-1 rounded-lg bg-md-primary/10 flex items-center disabled:opacity-50 disabled:pointer-events-none"
+                    type="button"
+                    onClick={onEditGoal}
+                    className="min-h-[44px] px-2.5 py-1 text-xs font-bold text-md-primary hover:underline ml-1 rounded-lg bg-md-primary/10 flex items-center"
                   >
                     Edit Goal
                   </button>
@@ -289,8 +272,8 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
               </div>
 
               {!isSessionsLoading && !isProfileSkeleton && goalProgressPercent >= 100 && (
-                <div className="mt-2 text-xs font-bold text-emerald-600 flex items-center gap-1">
-                  🎉 Daily target completed! Great work today.
+                <div className="mt-2 text-xs font-bold text-emerald-600">
+                  Daily target completed! Great work today.
                 </div>
               )}
             </div>
@@ -301,35 +284,35 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
                 <span className="block font-bold text-sm text-md-on-surface">
                   {isSessionsLoading ? (
                     isOfflineUnavailable ? (
-                      <span aria-label="Focus time unavailable offline">—</span>
+                      <span aria-label="Session time unavailable offline">—</span>
                     ) : (
                       <span
                         className="inline-block h-4 w-12 rounded-full bg-md-surface-container-highest animate-pulse align-middle"
-                        aria-label="Syncing focus time"
+                        aria-label="Syncing session time"
                       />
                     )
                   ) : (
-                    formatDurationHoursMins(totalFocusSeconds)
+                    formatDurationHoursMins(totalSessionSeconds)
                   )}
                 </span>
-                Total Focus Time
+                Total Session Time
               </div>
               <div>
                 <span className="block font-bold text-sm text-md-on-surface">
                   {isSessionsLoading ? (
                     isOfflineUnavailable ? (
-                      <span aria-label="Pomodoros unavailable offline">—</span>
+                      <span aria-label="Sessions unavailable offline">—</span>
                     ) : (
                       <span
                         className="inline-block h-4 w-10 rounded-full bg-md-surface-container-highest animate-pulse align-middle"
-                        aria-label="Syncing pomodoros completed"
+                        aria-label="Syncing sessions completed"
                       />
                     )
                   ) : (
                     workSessions.length
                   )}
                 </span>
-                Pomodoros Completed
+                Sessions Completed
               </div>
               <div>
                 <span className="block font-bold text-sm text-md-on-surface">
@@ -360,7 +343,7 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
           if (!isSaving) setIsEditingProfile(false);
         }}
         dismissible={!isSaving}
-        title="Edit Profile & Goals"
+        title="Edit Profile"
       >
         <form onSubmit={handleSaveProfile} className="flex flex-col gap-5">
           {saveError && (
@@ -383,51 +366,58 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
 
           <div className="flex flex-col gap-2">
             <label className="text-xs font-semibold text-md-on-surface-variant">
-              Avatar Icon
+              Avatar
             </label>
-            <div className="grid grid-cols-6 gap-2">
-              <button
-                type="button"
-                onClick={() => setEditEmoji('')}
-                className={`p-2.5 rounded-2xl text-xs font-bold border transition-all text-center ${
-                  editEmoji === ''
-                    ? 'border-md-primary bg-md-primary/10 text-md-primary shadow-xs'
-                    : 'border-md-outline-variant/30 hover:bg-md-surface-container'
-                }`}
-              >
-                {profile.avatarUrl ? 'Photo' : 'Default'}
-              </button>
-              {AVATAR_EMOJI_OPTIONS.map((emoji) => (
-                <button
-                  type="button"
-                  key={emoji}
-                  onClick={() => setEditEmoji(emoji)}
-                  className={`p-2.5 rounded-2xl text-xl border transition-all text-center ${
-                    editEmoji === emoji
-                      ? 'border-md-primary bg-md-primary/10 shadow-xs scale-105'
-                      : 'border-md-outline-variant/30 hover:bg-md-surface-container'
-                  }`}
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          </div>
 
-          <div className="flex flex-col gap-2">
-            <label className="text-xs font-semibold text-md-on-surface-variant">
-              Daily Focus Target (Minutes)
-            </label>
-            <Input
-              type="number"
-              min={1}
-              max={1440}
-              value={editGoalInput}
-              onChange={(e) => setEditGoalInput(e.target.value)}
-            />
-            <span className="text-[11px] text-md-outline">
-              Goal: {(previewGoalMinutes / 60).toFixed(1)} hours per day
-            </span>
+            {/* Google Photo / Default Icon Tile */}
+            <button
+              type="button"
+              onClick={() => setEditAvatarIcon('')}
+              aria-pressed={editAvatarIcon === ''}
+              className={`flex items-center gap-3 p-2.5 rounded-2xl border transition-all text-left ${
+                editAvatarIcon === ''
+                  ? 'border-md-primary bg-md-primary/10 text-md-primary shadow-xs'
+                  : 'border-md-outline-variant/30 hover:bg-md-surface-container text-md-on-surface'
+              }`}
+            >
+              <span className="w-10 h-10 rounded-full bg-md-surface-container flex items-center justify-center overflow-hidden shrink-0">
+                <ProfileAvatar
+                  avatarEmoji=""
+                  avatarUrl={profile.avatarUrl}
+                  showGooglePhoto={canShowGooglePhoto}
+                  alt={displayName}
+                  iconClassName="w-5 h-5 text-md-primary"
+                  imgClassName="w-10 h-10 rounded-full object-cover"
+                />
+              </span>
+              <span className="text-xs font-semibold">
+                {hasGooglePhoto ? 'Google Photo' : 'Default Icon'}
+              </span>
+            </button>
+
+            {/* 10 Lucide Icon Options (5x2 grid) */}
+            <div className="grid grid-cols-5 gap-2">
+              {AVATAR_ICON_OPTIONS.map(({ id, label, Icon }) => {
+                const isSelected = editAvatarIcon === id;
+                return (
+                  <button
+                    type="button"
+                    key={id}
+                    onClick={() => setEditAvatarIcon(id)}
+                    aria-label={label}
+                    aria-pressed={isSelected}
+                    title={label}
+                    className={`min-h-[48px] p-2.5 rounded-2xl border transition-all flex items-center justify-center ${
+                      isSelected
+                        ? 'border-md-primary bg-md-primary/10 text-md-primary shadow-xs scale-105'
+                        : 'border-md-outline-variant/30 text-md-on-surface-variant hover:bg-md-surface-container hover:text-md-on-surface'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-md-outline-variant/20">

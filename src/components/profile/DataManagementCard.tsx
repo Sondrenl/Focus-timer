@@ -64,7 +64,7 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
       <div>
         <h3 className="text-base font-bold text-md-on-surface">Data Management</h3>
         <p className="text-xs text-md-on-surface-variant mt-1">
-          Export your full history, tags, coffee counts, and preferences as JSON.
+          Export all your data
         </p>
       </div>
 
@@ -78,22 +78,22 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
           {isOfflineUnavailable ? (
             <>
               <AlertTriangle className="w-4 h-4 mr-2" />
-              <span>Reconnect to export cloud history</span>
+              <span>Reconnect to export</span>
             </>
           ) : isDisabled ? (
             <>
               <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
-              <span>Syncing cloud history...</span>
+              <span>Syncing...</span>
             </>
           ) : exportedSuccess ? (
             <>
               <Check className="w-4 h-4 mr-2 text-emerald-600" />
-              <span>Backup Downloaded!</span>
+              <span>Exported!</span>
             </>
           ) : (
             <>
               <Download className="w-4 h-4 mr-2" />
-              <span>Export JSON Backup</span>
+              <span>Export</span>
             </>
           )}
         </Button>

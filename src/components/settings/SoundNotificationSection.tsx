@@ -20,16 +20,14 @@ interface SoundNotificationSectionProps {
   disabled?: boolean;
   pushStatus?: PushSubscriptionStatus;
   isPushAuthenticated?: boolean;
-  otherPushDeviceCount?: number;
   onSyncPush?: () => Promise<{ ok: boolean; status: PushSubscriptionStatus; reason?: string }>;
   onUnsubscribePush?: () => Promise<void>;
   onScheduleTestPush?: () => Promise<{ scheduled: boolean; reason?: string }>;
 }
 
-function formatOtherDevicesNote(count: number): string {
-  return count === 1
-    ? 'Active on 1 other browser or device.'
-    : `Active on ${count} other browsers or devices.`;
+interface NotifMessage {
+  text: string;
+  tone: 'error' | 'info';
 }
 
 export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> = ({
@@ -41,7 +39,6 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
   disabled = false,
   pushStatus = 'unsubscribed',
   isPushAuthenticated = false,
-  otherPushDeviceCount = 0,
   onSyncPush,
   onUnsubscribePush,
   onScheduleTestPush,
@@ -49,7 +46,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
   const [permissionState, setPermissionState] = useState<NotificationPermissionStatus>(() =>
     notifications.getPermissionState()
   );
-  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+  const [notifMessage, setNotifMessage] = useState<NotifMessage | null>(null);
   const [isSchedulingTestPush, setIsSchedulingTestPush] = useState(false);
   const notifFeedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -102,15 +99,26 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
     };
   }, [notifications]);
 
-  const showNotifFeedback = (msg: string) => {
-    setNotifFeedback(msg);
+  const clearNotifMessage = () => {
     if (notifFeedbackTimeoutRef.current !== null) {
       clearTimeout(notifFeedbackTimeoutRef.current);
-    }
-    notifFeedbackTimeoutRef.current = setTimeout(() => {
       notifFeedbackTimeoutRef.current = null;
-      setNotifFeedback(null);
-    }, 5000);
+    }
+    setNotifMessage(null);
+  };
+
+  const showNotifMessage = (text: string, tone: 'error' | 'info' = 'error') => {
+    setNotifMessage({ text, tone });
+    if (notifFeedbackTimeoutRef.current !== null) {
+      clearTimeout(notifFeedbackTimeoutRef.current);
+      notifFeedbackTimeoutRef.current = null;
+    }
+    if (tone === 'info') {
+      notifFeedbackTimeoutRef.current = setTimeout(() => {
+        notifFeedbackTimeoutRef.current = null;
+        setNotifMessage(null);
+      }, 5000);
+    }
   };
 
   const handleTestSound = () => {
@@ -125,6 +133,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
   const handleToggleNotifications = async (enable: boolean) => {
     if (disabled) return;
     if (!enable) {
+      clearNotifMessage();
       await updateSettings({ notificationsEnabled: false });
       setPermissionState(notifications.getPermissionState());
       onSaved();
@@ -140,7 +149,10 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
       if (settings.notificationsEnabled) {
         await updateSettings({ notificationsEnabled: false });
       }
-      showNotifFeedback('Notifications are not supported in this browser.');
+      showNotifMessage(
+        "Notifications aren't supported here. On iPhone or iPad, add this app to your Home Screen first.",
+        'error'
+      );
       return;
     }
 
@@ -149,23 +161,26 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
       if (settings.notificationsEnabled) {
         await updateSettings({ notificationsEnabled: false });
       }
-      showNotifFeedback('Notifications are blocked in your browser site settings.');
+      showNotifMessage(
+        'Notifications are blocked. Allow them for this site in your browser settings, then try again.',
+        'error'
+      );
       return;
     }
 
     if (currentPerm === 'granted') {
       setPermissionState(currentPerm);
+      clearNotifMessage();
       await updateSettings({ notificationsEnabled: true });
       onSaved();
       if (isPushAuthenticated && onSyncPush) {
         const res = await onSyncPush();
-        showNotifFeedback(
-          res.ok
-            ? 'Notifications & background lock-screen push enabled in this browser.'
-            : 'Foreground alerts enabled — background push could not connect yet.'
-        );
-      } else {
-        showNotifFeedback('Notifications enabled for this browser.');
+        if (!res.ok) {
+          showNotifMessage(
+            "Couldn't turn on notifications right now. Check your connection and try again.",
+            'error'
+          );
+        }
       }
       return;
     }
@@ -176,26 +191,32 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
     setPermissionState(updatedPerm);
 
     if (granted) {
+      clearNotifMessage();
       await updateSettings({ notificationsEnabled: true });
       onSaved();
       if (isPushAuthenticated && onSyncPush) {
         const res = await onSyncPush();
-        showNotifFeedback(
-          res.ok
-            ? 'Notifications & background lock-screen push enabled in this browser.'
-            : 'Foreground alerts enabled — background push could not connect yet.'
-        );
-      } else {
-        showNotifFeedback('Notifications enabled for this browser.');
+        if (!res.ok) {
+          showNotifMessage(
+            "Couldn't turn on notifications right now. Check your connection and try again.",
+            'error'
+          );
+        }
       }
     } else {
       if (settings.notificationsEnabled) {
         await updateSettings({ notificationsEnabled: false });
       }
       if (updatedPerm === 'denied') {
-        showNotifFeedback('Notifications are blocked in your browser site settings.');
+        showNotifMessage(
+          'Notifications are blocked. Allow them for this site in your browser settings, then try again.',
+          'error'
+        );
       } else {
-        showNotifFeedback('Notification permission was not granted.');
+        showNotifMessage(
+          "Permission wasn't granted. Allow notifications when prompted to turn this on.",
+          'error'
+        );
       }
     }
   };
@@ -205,7 +226,10 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
     const currentPerm = notifications.getPermissionState();
     if (currentPerm === 'unsupported') {
       setPermissionState(currentPerm);
-      showNotifFeedback('On iPhone/iPad, use Share → Add to Home Screen to enable push notifications.');
+      showNotifMessage(
+        "Notifications aren't supported here. On iPhone or iPad, add this app to your Home Screen first.",
+        'error'
+      );
       return;
     }
 
@@ -218,10 +242,11 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
       setPermissionState(updatedPerm);
 
       if (!granted) {
-        showNotifFeedback(
+        showNotifMessage(
           updatedPerm === 'denied'
-            ? 'Blocked by browser — allow Notifications for this site in browser settings.'
-            : 'Notification permission was not granted.'
+            ? 'Notifications are blocked. Allow them for this site in your browser settings, then try again.'
+            : "Permission wasn't granted. Allow notifications when prompted to turn this on.",
+          'error'
         );
         return;
       }
@@ -240,7 +265,14 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
     const sent = await notifications.notify(title, body, true, undefined, {
       silent: !settings.soundEnabled,
     });
-    showNotifFeedback(sent ? 'Sample timer alert sent!' : 'Could not dispatch alert — check OS notification settings.');
+    if (sent) {
+      showNotifMessage('Test notification sent.', 'info');
+    } else {
+      showNotifMessage(
+        "Couldn't send test notification. Check your device notification settings and try again.",
+        'error'
+      );
+    }
   };
 
   const handleDelayedPushTest = async () => {
@@ -250,109 +282,65 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
       if (onSyncPush) {
         const syncRes = await onSyncPush();
         if (!syncRes.ok) {
-          showNotifFeedback(
-            syncRes.status === 'unconfigured' ||
-              syncRes.reason === 'VAPID public key unavailable'
-              ? 'Server push keys are not configured yet.'
-              : 'Could not register this browser for background push yet.'
+          showNotifMessage(
+            "Couldn't turn on notifications right now. Check your connection and try again.",
+            'error'
           );
           return;
         }
       }
       const res = await onScheduleTestPush();
       if (res.scheduled) {
-        showNotifFeedback('Push scheduled in 5s — lock your phone screen now to test lock-screen & watch alerts.');
+        showNotifMessage(
+          'Test notification scheduled in 5 seconds — lock your screen to check.',
+          'info'
+        );
       } else if (res.reason === 'rate_limited') {
-        showNotifFeedback('Please wait a few seconds before sending another test push.');
-      } else if (res.reason === 'missing_vapid_key') {
-        showNotifFeedback('Server push keys are not configured yet.');
+        showNotifMessage(
+          'Please wait a few seconds before sending another test notification.',
+          'info'
+        );
       } else {
-        showNotifFeedback('Background push subscription not ready yet.');
+        showNotifMessage(
+          "Couldn't send test notification right now. Check your connection and try again.",
+          'error'
+        );
       }
     } catch {
-      showNotifFeedback('Could not schedule background test push.');
+      showNotifMessage(
+        "Couldn't send test notification right now. Check your connection and try again.",
+        'error'
+      );
     } finally {
       setIsSchedulingTestPush(false);
     }
   };
 
-  const getNotificationSubtitle = (): { text: string; className: string } => {
-    if (notifFeedback) {
-      return { text: notifFeedback, className: 'text-md-primary font-medium' };
-    }
-    const otherDevicesActive = isPushAuthenticated && otherPushDeviceCount > 0;
-    if (permissionState === 'unsupported') {
+  const getNotificationSubtitle = (): { text: string; className: string } | null => {
+    if (notifMessage) {
       return {
-        text: otherDevicesActive
-          ? `Requires Add to Home Screen on iOS, or a supported desktop/Android browser — ${formatOtherDevicesNote(otherPushDeviceCount)}`
-          : 'Requires Add to Home Screen on iOS, or a supported desktop/Android browser',
-        className: 'text-amber-600',
+        text: notifMessage.text,
+        className:
+          notifMessage.tone === 'error'
+            ? 'text-rose-600'
+            : 'text-md-primary font-medium',
       };
     }
-    if (permissionState === 'denied') {
-      return {
-        text: otherDevicesActive
-          ? `Blocked in this browser — enable Notifications in your browser site settings. ${formatOtherDevicesNote(otherPushDeviceCount)}`
-          : 'Blocked in this browser — enable Notifications in your browser site settings',
-        className: 'text-rose-600',
-      };
-    }
-    if (effectiveNotificationsEnabled) {
-      if (isPushAuthenticated && pushStatus === 'active') {
-        return {
-          text: otherDevicesActive
-            ? `Background Web Push active in this browser (and ${
-                otherPushDeviceCount === 1
-                  ? '1 other browser/device'
-                  : `${otherPushDeviceCount} other browsers/devices`
-              })`
-            : 'Background Web Push active in this browser — delivers on locked screens & watches',
-          className: 'text-emerald-600',
-        };
-      }
-      if (!isPushAuthenticated) {
-        return {
-          text: 'Foreground alerts active in this browser — sign in for lock-screen push',
-          className: 'text-emerald-600',
-        };
-      }
-      if (pushStatus === 'unconfigured') {
-        return {
-          text: 'Permission granted — waiting for server push configuration',
-          className: 'text-amber-600',
-        };
-      }
-      if (pushStatus === 'error') {
-        return {
-          text: 'Background push failed to connect — foreground alerts remain active',
-          className: 'text-amber-600',
-        };
-      }
+    if (effectiveNotificationsEnabled && isPushAuthenticated) {
       if (pushStatus === 'unsupported') {
         return {
-          text: 'Background push unsupported here — foreground alerts active in this browser',
-          className: 'text-amber-600',
+          text: "Notifications aren't supported in this browser.",
+          className: 'text-rose-600',
         };
       }
-      return {
-        text: 'Permission granted — connecting background push for this browser…',
-        className: 'text-md-on-surface-variant',
-      };
+      if (pushStatus === 'error' || pushStatus === 'unconfigured') {
+        return {
+          text: "Notifications couldn't connect right now. Check your connection and try turning them off and on again.",
+          className: 'text-rose-600',
+        };
+      }
     }
-    if (permissionState === 'granted' && !effectiveNotificationsEnabled) {
-      return {
-        text: otherDevicesActive
-          ? `Off in this browser — ${formatOtherDevicesNote(otherPushDeviceCount)} Toggle on to also alert here.`
-          : 'Permission granted — toggle switch on to enable alerts in this browser',
-        className: 'text-md-on-surface-variant',
-      };
-    }
-    return {
-      text: otherDevicesActive
-        ? `Off in this browser — ${formatOtherDevicesNote(otherPushDeviceCount)}`
-        : 'Push notifications for this browser when intervals complete',
-      className: 'text-md-on-surface-variant',
-    };
+    return null;
   };
 
   const notifSubtitle = getNotificationSubtitle();
@@ -371,21 +359,16 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
       </div>
 
       <div className="flex flex-col gap-4">
-        {/* Audio Chime */}
+        {/* Audio Toggle */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="text-sm font-semibold text-md-on-surface">Sound & Chime</div>
-            <div className="text-xs text-md-on-surface-variant">
-              Plays the in-app chime while open; mobile push follows your phone&apos;s sound/vibrate mode
-            </div>
-          </div>
+          <div className="text-sm font-semibold text-md-on-surface">Audio</div>
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               onClick={handleTestSound}
               disabled={disabled}
               className="min-h-[44px] px-3.5 py-2 rounded-xl bg-md-surface-container hover:bg-md-surface-container-high text-xs font-semibold text-md-primary transition-colors shrink-0 flex items-center justify-center"
             >
-              Test Chime
+              Test Audio
             </button>
             <Switch
               checked={settings.soundEnabled}
@@ -402,14 +385,9 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
           </div>
         </div>
 
-        {/* Sound Volume Slider */}
+        {/* Audio Volume Slider */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-md-outline-variant/15 pt-4">
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-md-on-surface">Chime Volume</div>
-            <div className="text-xs text-md-on-surface-variant">
-              Adjust in-app web chime volume (OS volume controls background notifications)
-            </div>
-          </div>
+          <div className="text-sm font-semibold text-md-on-surface">Audio Volume</div>
           <div className="flex items-center gap-3.5 w-full sm:w-auto shrink-0">
             <input
               type="range"
@@ -427,7 +405,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
               onTouchEnd={onSaved}
               onKeyUp={onSaved}
               className="flex-1 sm:w-48 md:w-60 h-2.5 rounded-full accent-md-primary cursor-pointer bg-md-surface-container-highest"
-              aria-label="Chime Volume"
+              aria-label="Audio Volume"
             />
             <span className="text-sm font-bold text-md-on-surface w-12 text-right tabular-nums shrink-0">
               {Math.round((settings.soundVolume ?? 0.8) * 100)}%
@@ -435,13 +413,15 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
           </div>
         </div>
 
-        {/* Desktop / Push Notifications Toggle & Test */}
+        {/* Notifications Toggle & Test */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-md-outline-variant/15 pt-4">
           <div className="flex items-start sm:items-center gap-2 min-w-0">
             <Bell className="w-4 h-4 text-md-on-surface-variant shrink-0 mt-0.5 sm:mt-0" />
             <div className="min-w-0">
               <div className="text-sm font-semibold text-md-on-surface">Notifications</div>
-              <div className={`text-xs ${notifSubtitle.className}`}>{notifSubtitle.text}</div>
+              {notifSubtitle && (
+                <div className={`text-xs ${notifSubtitle.className}`}>{notifSubtitle.text}</div>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -452,7 +432,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
                   onClick={handleDelayedPushTest}
                   disabled={disabled || isSchedulingTestPush}
                   className="min-h-[44px] px-3.5 py-2 rounded-xl bg-md-surface-container hover:bg-md-surface-container-high text-xs font-semibold text-md-secondary transition-colors shrink-0 flex items-center justify-center disabled:opacity-60"
-                  title="Send a server Web Push after 5 seconds so you can lock your phone to verify lock-screen and watch alerts"
+                  title="Send a test notification after 5 seconds so you can lock your phone to check it"
                 >
                   {isSchedulingTestPush ? 'Scheduling…' : 'Test Lock-Screen (5s)'}
                 </button>

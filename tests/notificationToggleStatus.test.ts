@@ -16,7 +16,6 @@ function renderSection(options: {
   permissionState: NotificationPermissionStatus;
   pushStatus?: PushSubscriptionStatus;
   isPushAuthenticated?: boolean;
-  otherPushDeviceCount?: number;
 }) {
   const settings: UserSettings = {
     ...DEFAULT_SETTINGS,
@@ -39,7 +38,6 @@ function renderSection(options: {
       onSaved: vi.fn(),
       pushStatus: options.pushStatus ?? 'unsubscribed',
       isPushAuthenticated: options.isPushAuthenticated ?? true,
-      otherPushDeviceCount: options.otherPushDeviceCount ?? 0,
       onScheduleTestPush: vi.fn(async () => ({ scheduled: true })),
     })
   );
@@ -50,7 +48,7 @@ function getNotificationSwitchChecked(html: string): string | null {
   return matches.length >= 2 ? matches[1][1] : null;
 }
 
-describe('SoundNotificationSection toggle & multi-browser status copy', () => {
+describe('SoundNotificationSection toggle & error-only copy', () => {
   it('renders notification switch as unchecked when notificationsEnabled is true but browser permission is not granted', () => {
     for (const perm of ['denied', 'default', 'unsupported'] as const) {
       const html = renderSection({
@@ -79,115 +77,76 @@ describe('SoundNotificationSection toggle & multi-browser status copy', () => {
     expect(html).toContain('Test Lock-Screen (5s)');
   });
 
-  it('uses per-browser wording and surfaces otherPushDeviceCount accurately across states', () => {
-    // OFF / default with 0, 1, and 2 other devices
-    expect(
-      renderSection({
-        notificationsEnabled: false,
-        permissionState: 'default',
-        otherPushDeviceCount: 0,
-      })
-    ).toContain('Push notifications for this browser when intervals complete');
-
-    expect(
-      renderSection({
-        notificationsEnabled: false,
-        permissionState: 'default',
-        otherPushDeviceCount: 1,
-      })
-    ).toContain('Off in this browser — Active on 1 other browser or device.');
-
-    expect(
-      renderSection({
-        notificationsEnabled: false,
-        permissionState: 'default',
-        otherPushDeviceCount: 2,
-      })
-    ).toContain('Off in this browser — Active on 2 other browsers or devices.');
-
-    // OFF / granted with 0 and 1 other device
-    expect(
-      renderSection({
-        notificationsEnabled: false,
-        permissionState: 'granted',
-        otherPushDeviceCount: 0,
-      })
-    ).toContain('Permission granted — toggle switch on to enable alerts in this browser');
-
-    expect(
-      renderSection({
-        notificationsEnabled: false,
-        permissionState: 'granted',
-        otherPushDeviceCount: 1,
-      })
-    ).toContain('Off in this browser — Active on 1 other browser or device. Toggle on to also alert here.');
-
-    // Denied with and without other devices
-    expect(
-      renderSection({
-        notificationsEnabled: false,
-        permissionState: 'denied',
-        otherPushDeviceCount: 0,
-      })
-    ).toContain('Blocked in this browser — enable Notifications in your browser site settings');
-
-    expect(
-      renderSection({
-        notificationsEnabled: false,
-        permissionState: 'denied',
-        otherPushDeviceCount: 2,
-      })
-    ).toContain(
-      'Blocked in this browser — enable Notifications in your browser site settings. Active on 2 other browsers or devices.'
-    );
-
-    // Unsupported with other devices
-    expect(
-      renderSection({
-        notificationsEnabled: false,
-        permissionState: 'unsupported',
-        otherPushDeviceCount: 1,
-      })
-    ).toContain(
-      'Requires Add to Home Screen on iOS, or a supported desktop/Android browser — Active on 1 other browser or device.'
-    );
-
-    // Active ON with 0, 1, and 3 other devices
-    expect(
-      renderSection({
-        notificationsEnabled: true,
-        permissionState: 'granted',
-        pushStatus: 'active',
-        otherPushDeviceCount: 0,
-      })
-    ).toContain('Background Web Push active in this browser — delivers on locked screens &amp; watches');
-
-    expect(
-      renderSection({
-        notificationsEnabled: true,
-        permissionState: 'granted',
-        pushStatus: 'active',
-        otherPushDeviceCount: 1,
-      })
-    ).toContain('Background Web Push active in this browser (and 1 other browser/device)');
-
-    expect(
-      renderSection({
-        notificationsEnabled: true,
-        permissionState: 'granted',
-        pushStatus: 'active',
-        otherPushDeviceCount: 3,
-      })
-    ).toContain('Background Web Push active in this browser (and 3 other browsers/devices)');
-
-    // Unauthenticated should not show otherPushDeviceCount note
-    const unauthHtml = renderSection({
+  it('uses Audio and Audio Volume labels without help text', () => {
+    const html = renderSection({
       notificationsEnabled: false,
       permissionState: 'default',
-      isPushAuthenticated: false,
-      otherPushDeviceCount: 2,
     });
-    expect(unauthHtml).toContain('Push notifications for this browser when intervals complete');
-    expect(unauthHtml).not.toContain('other browser');
+
+    expect(html).toContain('>Audio<');
+    expect(html).toContain('>Test Audio<');
+    expect(html).toContain('>Audio Volume<');
+    expect(html).not.toContain('Sound &amp; Chime');
+    expect(html).not.toContain('Chime Volume');
+    expect(html).not.toContain('in-app chime');
+    expect(html).not.toContain('web chime volume');
+  });
+
+  it('hides notification subtitle text when working, connecting, or cleanly off', () => {
+    const offHtml = renderSection({
+      notificationsEnabled: false,
+      permissionState: 'default',
+    });
+    expect(offHtml).not.toContain('Push notifications for this browser');
+    expect(offHtml).not.toContain('other browser');
+
+    const grantedOffHtml = renderSection({
+      notificationsEnabled: false,
+      permissionState: 'granted',
+    });
+    expect(grantedOffHtml).not.toContain('Permission granted');
+
+    const activeHtml = renderSection({
+      notificationsEnabled: true,
+      permissionState: 'granted',
+      pushStatus: 'active',
+    });
+    expect(activeHtml).not.toContain('Background Web Push');
+    expect(activeHtml).not.toContain('delivers on locked screens');
+
+    const connectingHtml = renderSection({
+      notificationsEnabled: true,
+      permissionState: 'granted',
+      pushStatus: 'unsubscribed',
+    });
+    expect(connectingHtml).not.toContain('connecting background push');
+  });
+
+  it('shows a plain-language error message when push fails while notifications are enabled', () => {
+    for (const status of ['error', 'unconfigured'] as const) {
+      const html = renderSection({
+        notificationsEnabled: true,
+        permissionState: 'granted',
+        pushStatus: status,
+        isPushAuthenticated: true,
+      });
+
+      expect(html).toContain(
+        'Notifications couldn&#x27;t connect right now. Check your connection and try turning them off and on again.'
+      );
+      expect(html).not.toContain('VAPID');
+      expect(html).not.toContain('Web Push');
+    }
+
+    const unsupportedHtml = renderSection({
+      notificationsEnabled: true,
+      permissionState: 'granted',
+      pushStatus: 'unsupported',
+      isPushAuthenticated: true,
+    });
+    expect(unsupportedHtml).toContain(
+      'Notifications aren&#x27;t supported in this browser.'
+    );
+    expect(unsupportedHtml).not.toContain('Check your connection');
   });
 });

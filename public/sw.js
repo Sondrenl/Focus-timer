@@ -101,8 +101,8 @@ async function closeOlderSessionNotifications(keepTag) {
 }
 
 self.addEventListener('push', (event) => {
-  let title = 'Pomodor — Focus session complete';
-  let body = 'Your timer session has ended.';
+  let title = 'Focus Timer — Session complete';
+  let body = 'Your session has finished.';
   let tag = 'pomodor-alert';
   let silent = false;
   let icon = '/icon-192.png';

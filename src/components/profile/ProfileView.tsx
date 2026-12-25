@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { useAuthProfile } from '../../context/AuthProfileContext';
 import { useData } from '../../context/DataContext';
+import { useNavigation } from '../../context/NavigationContext';
 import { ProfileSummaryCard } from './ProfileSummaryCard';
 import { CloudSyncCard } from './CloudSyncCard';
 import { DataManagementCard } from './DataManagementCard';
 import { DangerZoneCard } from './DangerZoneCard';
 
 export const ProfileView: React.FC = () => {
+  const { setCurrentView } = useNavigation();
   const {
     profile,
     updateProfile,
@@ -71,6 +73,7 @@ export const ProfileView: React.FC = () => {
         isSessionsLoading={isSessionsLoading}
         isOfflineUnavailable={isOfflineHistoryUnavailable}
         userEmail={auth.user?.email || profile.email}
+        onEditGoal={() => setCurrentView('settings')}
       />
 
       <CloudSyncCard

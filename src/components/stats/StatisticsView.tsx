@@ -118,17 +118,17 @@ export const StatisticsView: React.FC = () => {
       {/* Smart Insight Panel */}
       <SmartInsightPanel insight={topInsight} />
 
-      {/* 2. Focus Statistics */}
+      {/* 2. Session Statistics */}
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <Clock className="w-4 h-4 text-md-primary" />
           <h3 className="text-sm font-bold text-md-on-surface tracking-wide uppercase">
-            Focus
+            Sessions
           </h3>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {/* Total Focus Duration */}
+          {/* Total Session Duration */}
           <Card variant="filled" className="p-5 flex items-center gap-4 bg-md-surface-container-low border border-md-outline-variant/20 shadow-xs">
             <div className="w-12 h-12 rounded-2xl bg-md-primary/10 text-md-primary flex items-center justify-center shrink-0">
               <Clock className="w-6 h-6" />
@@ -137,7 +137,7 @@ export const StatisticsView: React.FC = () => {
               {isStatsHydrating ? (
                 <div
                   className="h-7 w-20 rounded-lg bg-md-surface-container-highest animate-pulse my-0.5"
-                  aria-label="Loading focus duration"
+                  aria-label="Loading session duration"
                 />
               ) : (
                 <div className="text-2xl font-extrabold text-md-on-surface tracking-tight truncate">
@@ -145,12 +145,12 @@ export const StatisticsView: React.FC = () => {
                 </div>
               )}
               <div className="text-xs font-medium text-md-on-surface-variant">
-                Focus Duration
+                Session Duration
               </div>
             </div>
           </Card>
 
-          {/* Completed Pomodoros */}
+          {/* Completed Sessions */}
           <Card variant="filled" className="p-5 flex items-center gap-4 bg-md-surface-container-low border border-md-outline-variant/20 shadow-xs">
             <div className="w-12 h-12 rounded-2xl bg-md-tertiary/10 text-md-tertiary flex items-center justify-center shrink-0">
               <CheckCircle2 className="w-6 h-6" />
@@ -159,7 +159,7 @@ export const StatisticsView: React.FC = () => {
               {isStatsHydrating ? (
                 <div
                   className="h-7 w-12 rounded-lg bg-md-surface-container-highest animate-pulse my-0.5"
-                  aria-label="Loading completed pomodoros"
+                  aria-label="Loading completed sessions"
                 />
               ) : (
                 <div className="text-2xl font-extrabold text-md-on-surface tracking-tight truncate">
@@ -167,7 +167,7 @@ export const StatisticsView: React.FC = () => {
                 </div>
               )}
               <div className="text-xs font-medium text-md-on-surface-variant">
-                Completed Pomodoros
+                Completed Sessions
               </div>
             </div>
           </Card>

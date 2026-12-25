@@ -52,7 +52,7 @@ export const CustomActivityView: React.FC<CustomActivityViewProps> = ({ activity
   if (totalDays === 0 || totalFocusSeconds === 0) {
     return (
       <div className="text-center py-8 text-xs text-md-outline">
-        No focus sessions logged in this custom range.
+        No sessions logged in this custom range.
       </div>
     );
   }

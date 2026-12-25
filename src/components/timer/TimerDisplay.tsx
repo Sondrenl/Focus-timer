@@ -98,7 +98,7 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
 
   const sessionMeta = {
     WORK: {
-      label: 'Focus',
+      label: 'Session',
       color: tagColor,
       bgRing: getAlphaColor(tagColor, '22'), // Subtle pastel background track
     },
