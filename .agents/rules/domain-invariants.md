@@ -20,6 +20,7 @@ These invariants describe **what must remain true and why** across Focus Timer's
 
 - **Single Source of Truth & Guest/Cloud Isolation**: Every state slice should have one authoritative owner across React memory, `localStorage`, the cloud snapshot cache, the timer Web Worker, and Convex. Guest `localStorage` state and authenticated cloud state must never leak into one another during hydration, sign-in migration, or sign-out.
 - **Instant Startup, Performance & Resilience**: Keep the active timer mounted and responsive across view transitions without top-level auth-waterfall subscriptions or Suspense flashes on preloaded secondary views. Keep heavy dependencies and secondary views off the initial critical path, respect `Save-Data` on background prefetching, and ensure core timer use degrades gracefully offline or when optional browser APIs (Wake Lock, Notifications, Web Audio, storage) are unavailable. Secondary-view failures must never break the active timer.
+- **Single Authoritative Enforcement**: Each domain rule should have one authoritative owner rather than being independently re-implemented across client and server, because duplicated logic drifts over time and inflates changes. Client-side enforcement is only warranted where offline guest mode or immediate UI feedback requires it.
 - **Design System & Input Safety**: Surfaces, typography, and elevation should align with the Material Design 3 token system in `src/index.css` and `docs/DESIGN_SYSTEM.md`. Touch gestures (such as drawer swipes) must not interfere with form controls, and keyboard shortcuts must remain suppressed inside editable controls, open overlays/modals, and while cloud state is hydrating.
 
 ## Edge Worker, Service Worker & Environments (`worker/`, `public/`, `wrangler.json`)
@@ -32,5 +33,6 @@ These invariants describe **what must remain true and why** across Focus Timer's
 ## Testing (`tests/`)
 
 - **Real Behavior & Failure Modes**: Prefer pure-logic and integration tests that exercise real behavior over fragile mocks. Changes to auth, ownership, validation, timer transitions, or edge routing should include negative/failure-case tests.
+- **High-Signal Tests**: Keep tests as lean and non-repetitive as production code — verbose, boilerplate-heavy test suites obscure which invariant is being verified and raise review and maintenance cost without adding confidence.
 - **No Test-Only Production Hacks**: Never add test-only exports or production runtime guards solely to make tests pass.
 - **Runtime Boundary**: Vitest defaults to `node`, while `convex-test` backend suites require `// @vitest-environment edge-runtime` at the top of the file.

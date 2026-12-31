@@ -11,7 +11,7 @@ Focus Timer is a local-first Pomodoro timer and caffeine tracker PWA backed by a
 These rules define **what must hold and why**. Keep them lean and prune any rule a future model follows unprompted.
 
 1. **Replace Obstructing Patterns (Outcome Over Legacy)**: When an existing internal pattern blocks a cleaner fix, replace it to satisfy the product guarantee rather than layering compatibility adapters onto legacy mechanics.
-2. **YAGNI & Lean Scope**: Build only what the current requirement demands. Do not add speculative abstractions, premature generalization, unused options, or "might be useful later" features. Keep diffs surgical and proportional to the task.
+2. **YAGNI & Minimal Surface Area**: Build only what the current requirement demands, and treat every added line — code, types, and tests — as permanent review and maintenance cost. Keep diffs minimal and proportional to the task because speculative abstractions, redundant wrappers, and defensive over-building obscure intent and invite future regressions.
 3. **Deletion & Simplification First**: Dead code, superseded paths, and legacy shims cause regressions and lure future work into complex workarounds. When fixing or replacing behavior, investigate whether obsolete code is the root cause and **delete it across the full vertical slice** (code, types, helpers, Convex functions/fields, storage keys, styles, and obsolete tests) rather than patching around it. Never keep commented-out code, speculative shims without a live external consumer, or test-only production escape hatches.
 4. **Root-Cause Fixes Over Symptom Suppression**: Fix underlying defects rather than masking symptoms with broad `try/catch` swallowing, type escapes (`as any`, `@ts-ignore`), or weakened assertions. Catch only specific, expected failure modes with deliberate recovery.
 5. **Keep Docs & Instructions in Sync**: Outdated instructions mislead future sessions and cause regressions. Whenever a change alters invariants, verification commands, deployment boundaries, or subsystem ownership referenced in `AGENTS.md`, `.agents/`, `docs/ARCHITECTURE.md`, or `README.md`, update or remove the affected references in the same change.
@@ -32,7 +32,7 @@ Run `npm run check` before claiming any change is complete. **It runs completely
 
 Automated checks do **not** cover visual layout, mobile touch/swipe UX, real Web Audio, or live push delivery. On UI or browser-API changes, state clearly what was and was not verified in a browser.
 
-For high-risk changes (auth/tenancy, push/timer sync, guest/cloud hydration, Worker/CSP, or multi-file concurrency fixes), also run the `clean-room-audit` skill before claiming completion; skip it for low-risk edits.
+Before claiming completion, confirm the diff has no redundant abstractions, duplicated logic, or avoidable boilerplate alongside passing `npm run check`. For high-risk changes (auth/tenancy, push/timer sync, guest/cloud hydration, Worker/CSP, or multi-file concurrency fixes), also run the `clean-room-audit` skill before claiming completion; skip it for low-risk edits.
 
 ## Ask First (Escalation Boundaries)
 
