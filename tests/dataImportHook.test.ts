@@ -2,31 +2,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from './helpers/reactHookHarness';
 import { LocalStorageService } from '../src/services/storage/LocalStorageService';
-import {
-  TagRepository,
-  SessionRepository,
-  CoffeeRepository,
-} from '../src/services/storage/guestRepositories';
-import type { BackupData } from '../src/types/user';
+import { TagRepository, SessionRepository, CoffeeRepository } from '../src/services/storage/guestRepositories';
+import { DEFAULT_PROFILE, type BackupData } from '../src/types/user';
 import type { Tag } from '../src/types/tag';
 import type { CompletedSession } from '../src/types/session';
 import type { CoffeeCup } from '../src/types/coffee';
 import { DEFAULT_SETTINGS } from '../src/types/settings';
-import { DEFAULT_PROFILE } from '../src/types/user';
 
 vi.mock('react', async () => {
   const actual = await vi.importActual<typeof import('react')>('react');
-  const h = await vi.importActual<typeof import('./helpers/reactHookHarness')>(
-    './helpers/reactHookHarness'
-  );
-  return {
-    ...actual,
-    useState: h.harnessUseState,
-    useEffect: h.harnessUseEffect,
-    useRef: h.harnessUseRef,
-    useCallback: h.harnessUseCallback,
-    useMemo: h.harnessUseMemo,
-  };
+  const h = await vi.importActual<typeof import('./helpers/reactHookHarness')>('./helpers/reactHookHarness');
+  return { ...actual, useState: h.harnessUseState, useEffect: h.harnessUseEffect, useRef: h.harnessUseRef, useCallback: h.harnessUseCallback, useMemo: h.harnessUseMemo };
 });
 
 let mockStorage = new Map<string, string>();
@@ -51,9 +37,7 @@ function setupFreshStorage() {
     removeItem: (k: string) => void mockStorage.delete(k),
     clear: () => mockStorage.clear(),
     key: (i: number) => Array.from(mockStorage.keys())[i] ?? null,
-    get length() {
-      return mockStorage.size;
-    },
+    get length() { return mockStorage.size; },
   };
   Object.defineProperty(globalThis, 'localStorage', { value: rawStorage, configurable: true, writable: true });
   Object.defineProperty(globalThis, 'window', {
@@ -74,57 +58,25 @@ vi.mock('../src/context/services', () => ({
   telemetryTracker: { clearAll: vi.fn(async () => {}) },
 }));
 
-import {
-  validateBackupStructure,
-  parseAndValidateBackupEntities,
-  sanitizeBackupSettings,
-} from '../src/utils/backupSanitizers';
+import { validateBackupStructure, parseAndValidateBackupEntities, sanitizeBackupSettings } from '../src/utils/backupSanitizers';
 import { executeChunkedBackupImport } from '../src/hooks/data/useCloudMigration';
 import { useBackupAndMigration } from '../src/hooks/data/useBackupAndMigration';
 
 type HookProps = Parameters<typeof useBackupAndMigration>[0];
+const makeTag = (id: string, name: string, extra: Partial<Tag> = {}): Tag => ({ id, name, color: '#7E57C2', isArchived: false, createdAt: '2026-01-01T00:00:00.000Z', ...extra });
+const makeSession = (id: string, completedAt: string, extra: Partial<CompletedSession> = {}): CompletedSession => ({ id, tagId: null, sessionType: 'WORK', durationSeconds: 1500, completedAt, ...extra });
+const makeCup = (id: string, date: string, createdAt: string, extra: Partial<CoffeeCup> = {}): CoffeeCup => ({ id, date, tagId: null, createdAt, ...extra });
+const makeBackup = (overrides: Partial<BackupData> = {}): BackupData => ({ version: '3.1.0', exportedAt: '2026-03-02T00:00:00.000Z', tags: [], sessions: [], coffeeCups: [], ...overrides });
 
-const makeTag = (overrides: Partial<Tag> & Pick<Tag, 'id' | 'name'>): Tag => ({
-  color: '#7E57C2',
-  isArchived: false,
-  createdAt: '2026-01-01T00:00:00.000Z',
-  ...overrides,
-});
-
-const makeSession = (overrides: Partial<CompletedSession> & Pick<CompletedSession, 'id' | 'completedAt'>): CompletedSession => ({
-  tagId: null,
-  sessionType: 'WORK',
-  durationSeconds: 1500,
-  ...overrides,
-});
-
-const makeCup = (overrides: Partial<CoffeeCup> & Pick<CoffeeCup, 'id' | 'date' | 'createdAt'>): CoffeeCup => ({
-  tagId: null,
-  ...overrides,
-});
-
-const makeBackup = (overrides: Partial<BackupData> = {}): BackupData => ({
-  version: '3.1.0',
-  exportedAt: '2026-03-02T00:00:00.000Z',
-  tags: [],
-  sessions: [],
-  coffeeCups: [],
-  ...overrides,
-});
-
-const makeCloudSync = (overrides: Partial<{
-  isConvexConnected: boolean;
-  userId: string | null;
-  importBackup: (...args: unknown[]) => unknown;
-}> = {}) =>
+const makeCloudSync = (o: { isConvexConnected?: boolean; userId?: string | null; importBackup?: (...args: unknown[]) => unknown } = {}) =>
   ({
     isConvexConfigured: true,
-    isConvexConnected: overrides.isConvexConnected ?? true,
-    convexUser: overrides.userId === null ? null : { id: overrides.userId ?? 'user-1' },
+    isConvexConnected: o.isConvexConnected ?? true,
+    convexUser: o.userId === null ? null : { id: o.userId ?? 'user-1' },
     convexCoffee: [],
     convexSessions: [],
     mutations: {
-      importBackup: overrides.importBackup ?? vi.fn(async () => ({ success: true, tagsAdded: 0, sessionsAdded: 0, coffeeAdded: 0 })),
+      importBackup: o.importBackup ?? vi.fn(async () => ({ success: true, tagsAdded: 0, sessionsAdded: 0, coffeeAdded: 0 })),
       clearSessions: vi.fn(async () => true),
       clearCoffee: vi.fn(async () => true),
       clearTelemetry: vi.fn(async () => true),
@@ -152,12 +104,8 @@ const makeProps = (overrides: Partial<HookProps> = {}): HookProps => ({
 
 function createDeferred<T>() {
   let resolve!: (val: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
 }
 
 describe('backupSanitizers', () => {
@@ -167,76 +115,39 @@ describe('backupSanitizers', () => {
     for (const bad of [null, [], {}, { tags: 'not-array' }]) {
       expect(() => validateBackupStructure(bad)).toThrow('Invalid backup file format.');
     }
-    expect(() =>
-      validateBackupStructure({ tags: Array.from({ length: 101 }, (_, i) => ({ name: `T${i}`, color: '#000' })) })
-    ).toThrow(/maximum 100/);
+    expect(() => validateBackupStructure({ tags: Array.from({ length: 101 }, (_, i) => ({ name: `T${i}`, color: '#000' })) })).toThrow(/maximum 100/);
+    expect(() => validateBackupStructure({ sessions: Array.from({ length: 10_001 }, () => ({})) })).toThrow(/maximum 10,000/);
   });
 
-  it('mints collision-safe IDs, enforces calendar/future bounds, and caps coffee cups at 50/day', () => {
+  it('mints unique tag IDs and drops rollover/future entries without duplicating commit-time dedup/cap', () => {
     const parsed = parseAndValidateBackupEntities(
       makeBackup({
-        exportedAt: '2026-06-15T10:00:00.000Z',
-        tags: [makeTag({ id: 'dup-tag', name: 'Tag A' }), makeTag({ id: 'dup-tag', name: 'Tag B' })],
+        tags: [makeTag('dup-tag', 'Tag A'), makeTag('dup-tag', 'Tag B')],
         sessions: [
-          makeSession({ id: 'dup-s', tagId: 'dup-tag', completedAt: '2026-06-10T10:00:00.000Z' }),
-          makeSession({ id: 'dup-s', tagId: 'dup-tag', completedAt: '2026-06-10T11:00:00.000Z' }),
-          makeSession({ id: 'bad-rollover', completedAt: '2026-02-30T10:00:00.000Z' }),
-          makeSession({ id: 'future-s', completedAt: '2026-06-17T10:00:00.000Z' }),
+          makeSession('s-1', '2026-06-10T10:00:00.000Z', { tagId: 'dup-tag' }),
+          makeSession('bad-rollover', '2026-02-30T10:00:00.000Z'),
+          makeSession('future-s', '2026-06-17T10:00:00.000Z'),
         ],
         coffeeCups: [
-          ...Array.from({ length: 55 }, (_, i) =>
-            makeCup({ id: i < 2 ? 'dup-c' : `c-${i}`, date: '2026-06-10', tagId: 'dup-tag', createdAt: `2026-06-10T08:${String(i).padStart(2, '0')}:00.000Z` })
-          ),
-          makeCup({ id: 'bad-date', date: '2026-02-29', createdAt: '2026-02-28T08:00:00.000Z' }),
-          makeCup({ id: 'future-cup', date: '2026-06-20', createdAt: '2026-06-10T08:00:00.000Z' }),
+          makeCup('c-1', '2026-06-10', '2026-06-10T08:00:00.000Z', { tagId: 'dup-tag' }),
+          makeCup('bad-date', '2026-02-29', '2026-02-28T08:00:00.000Z'),
+          makeCup('future-cup', '2026-06-20', '2026-06-10T08:00:00.000Z'),
         ],
       }),
       fixedNowMs
     );
-
     expect(parsed.validTags).toHaveLength(2);
     expect(new Set(parsed.validTags.map((t) => t.id)).size).toBe(2);
-    expect(parsed.validSessions).toHaveLength(2);
-    expect(new Set(parsed.validSessions.map((s) => s.id)).size).toBe(2);
-    expect(parsed.validCoffee).toHaveLength(50);
-    expect(new Set(parsed.validCoffee.map((c) => c.id)).size).toBe(50);
-    expect(parsed.skippedInvalidCount).toBe(4);
-    expect(parsed.cappedCoffeeCups).toBe(5);
+    expect(parsed.validSessions.map((s) => s.id)).toEqual(['s-1']);
+    expect(parsed.validCoffee.map((c) => c.id)).toEqual(['c-1']);
   });
 
   it('sanitizes settings while omitting notificationsEnabled and clamping bounds', () => {
-    const res = sanitizeBackupSettings({
-      workDurationMinutes: 999,
-      shortBreakDurationMinutes: 0.001,
-      longBreakDurationMinutes: 300,
-      longBreakInterval: 4.9,
-      soundVolume: 2,
-      soundEnabled: false,
-      notificationsEnabled: true,
-      autoStartBreaks: true,
-      autoStartPomodoros: false,
-      keepAwake: true,
-    });
-    expect(res).toEqual({
-      workDurationMinutes: 360,
-      shortBreakDurationMinutes: 0.01,
-      longBreakDurationMinutes: 180,
-      longBreakInterval: 4,
-      soundVolume: 1,
-      soundEnabled: false,
-      autoStartBreaks: true,
-      autoStartPomodoros: false,
-      keepAwake: true,
-    });
-    expect(sanitizeBackupSettings({ notificationsEnabled: true })).toBeNull();
     expect(
-      sanitizeBackupSettings({
-        workDurationMinutes: Number.NaN,
-        shortBreakDurationMinutes: Number.POSITIVE_INFINITY,
-        longBreakDurationMinutes: '30',
-        soundEnabled: 'true',
-      })
-    ).toBeNull();
+      sanitizeBackupSettings({ workDurationMinutes: 999, shortBreakDurationMinutes: 0.001, longBreakDurationMinutes: 300, longBreakInterval: 4.9, soundVolume: 2, soundEnabled: false, notificationsEnabled: true, autoStartBreaks: true, autoStartPomodoros: false, keepAwake: true })
+    ).toEqual({ workDurationMinutes: 360, shortBreakDurationMinutes: 0.01, longBreakDurationMinutes: 180, longBreakInterval: 4, soundVolume: 1, soundEnabled: false, autoStartBreaks: true, autoStartPomodoros: false, keepAwake: true });
+    expect(sanitizeBackupSettings({ notificationsEnabled: true })).toBeNull();
+    expect(sanitizeBackupSettings({ workDurationMinutes: Number.NaN, longBreakDurationMinutes: '30', soundEnabled: 'true' })).toBeNull();
   });
 });
 
@@ -244,124 +155,88 @@ describe('useBackupAndMigration importBackup', () => {
   beforeEach(setupFreshStorage);
   afterEach(() => vi.restoreAllMocks());
 
-  it('merges guest data with collision-safe IDs, combined 50/day cap, and opt-in settings', async () => {
-    await mockTagRepo.saveAll([makeTag({ id: 'tag-existing', name: 'Study & Learning', color: '#5C6BC0' })]);
-    await mockSessionRepo.saveAll([makeSession({ id: 'shared-s', tagId: 'tag-existing', completedAt: '2026-03-01T09:00:00.000Z' })]);
+  it('merges guest data with collision-safe IDs, combined 50/day cap, opt-in settings, and auth-transition guard', async () => {
+    const expectingHook = renderHook(useBackupAndMigration, makeProps({ isExpectingCloudSession: true }));
+    await expect(expectingHook.result.importBackup(makeBackup())).rejects.toThrow(/still syncing/);
+
+    await mockTagRepo.saveAll([makeTag('tag-existing', 'Study & Learning', { color: '#5C6BC0' })]);
+    await mockSessionRepo.saveAll([makeSession('shared-s', '2026-03-01T09:00:00.000Z', { tagId: 'tag-existing' })]);
     await mockCoffeeRepo.saveAll(
-      Array.from({ length: 48 }, (_, i) =>
-        makeCup({ id: i === 0 ? 'shared-c' : `ec-${i}`, date: '2026-03-01', tagId: 'tag-existing', createdAt: `2026-03-01T07:${String(i).padStart(2, '0')}:00.000Z` })
-      )
+      Array.from({ length: 48 }, (_, i) => makeCup(i === 0 ? 'shared-c' : `ec-${i}`, '2026-03-01', `2026-03-01T07:${String(i).padStart(2, '0')}:00.000Z`, { tagId: 'tag-existing' }))
     );
 
     const updateSettings = vi.fn(async () => {});
     const hook = renderHook(useBackupAndMigration, makeProps({ updateSettings }));
-
     const backup = makeBackup({
       profile: { displayName: 'Ignored', avatarEmoji: 'icon:flame', dailyGoalMinutes: 999 },
       settings: { workDurationMinutes: 40, notificationsEnabled: true },
-      tags: [
-        makeTag({ id: 'inc-study', name: 'Study & Learning', color: '#000000' }),
-        makeTag({ id: 'tag-existing', name: 'Brand New Tag', color: '#00897B' }),
-      ],
+      tags: [makeTag('inc-study', 'Study & Learning', { color: '#000000' }), makeTag('tag-existing', 'Brand New Tag', { color: '#00897B' })],
       sessions: [
-        makeSession({ id: 'shared-s', tagId: 'inc-study', durationSeconds: 1800, completedAt: '2026-03-01T12:00:00.000Z' }),
-        makeSession({ id: 's-new-2', tagId: 'tag-existing', durationSeconds: 1200, completedAt: '2026-03-01T14:00:00.000Z' }),
+        makeSession('shared-s', '2026-03-01T12:00:00.000Z', { tagId: 'inc-study', durationSeconds: 1800 }),
+        makeSession('dup-in-file', '2026-03-01T13:00:00.000Z', { tagId: 'tag-existing' }),
+        makeSession('dup-in-file', '2026-03-01T14:00:00.000Z', { tagId: 'tag-existing' }),
       ],
-      coffeeCups: Array.from({ length: 5 }, (_, i) =>
-        makeCup({ id: i === 0 ? 'shared-c' : `ic-${i}`, date: '2026-03-01', tagId: 'inc-study', createdAt: `2026-03-01T11:${String(i).padStart(2, '0')}:00.000Z` })
-      ),
+      coffeeCups: Array.from({ length: 5 }, (_, i) => makeCup(i < 2 ? 'shared-c' : `ic-${i}`, '2026-03-01', `2026-03-01T11:${String(i).padStart(2, '0')}:00.000Z`, { tagId: 'inc-study' })),
     });
 
-    expect(await hook.result.importBackup(backup, { overwriteSettings: false })).toEqual({
-      tagsAdded: 1,
-      sessionsAdded: 2,
-      coffeeAdded: 2,
-      settingsApplied: false,
-    });
+    expect(await hook.result.importBackup(backup, { overwriteSettings: false })).toEqual({ tagsAdded: 1, sessionsAdded: 3, coffeeAdded: 2, settingsApplied: false });
     expect(updateSettings).not.toHaveBeenCalled();
 
     const storedSessions = await mockSessionRepo.getAll();
     const storedCups = await mockCoffeeRepo.getAll();
-    expect(storedSessions).toHaveLength(3);
-    expect(new Set(storedSessions.map((s) => s.id)).size).toBe(3);
+    expect(storedSessions).toHaveLength(4);
+    expect(new Set(storedSessions.map((s) => s.id)).size).toBe(4);
     expect(storedCups).toHaveLength(50);
     expect(new Set(storedCups.map((c) => c.id)).size).toBe(50);
 
-    expect(await hook.result.importBackup(backup, { overwriteSettings: true })).toEqual({
-      tagsAdded: 0,
-      sessionsAdded: 0,
-      coffeeAdded: 0,
-      settingsApplied: true,
-    });
+    expect(await hook.result.importBackup(backup, { overwriteSettings: true })).toEqual({ tagsAdded: 0, sessionsAdded: 0, coffeeAdded: 0, settingsApplied: true });
     expect(updateSettings).toHaveBeenCalledWith({ workDurationMinutes: 40 });
 
-    await mockTagRepo.saveAll(Array.from({ length: 100 }, (_, i) => makeTag({ id: `t-${i}`, name: `Tag ${i}` })));
-    await expect(
-      hook.result.importBackup(makeBackup({ tags: [makeTag({ id: 't-extra', name: 'Overflow' })] }))
-    ).rejects.toThrow('Cannot exceed maximum limit of 100 tags.');
+    await mockTagRepo.saveAll(Array.from({ length: 100 }, (_, i) => makeTag(`t-${i}`, `Tag ${i}`)));
+    await expect(hook.result.importBackup(makeBackup({ tags: [makeTag('t-extra', 'Overflow')] }))).rejects.toThrow('Cannot exceed maximum limit of 100 tags.');
   });
 
   it('rolls back all guest writes on QuotaExceededError without updating React state', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const initTag = makeTag({ id: 'orig-tag', name: 'Original' });
-    const initSession = makeSession({ id: 'orig-s', tagId: 'orig-tag', completedAt: '2026-03-01T09:00:00.000Z' });
-    const initCup = makeCup({ id: 'orig-c', date: '2026-03-01', tagId: 'orig-tag', createdAt: '2026-03-01T09:05:00.000Z' });
+    const initTag = makeTag('orig-tag', 'Original');
+    const initSession = makeSession('orig-s', '2026-03-01T09:00:00.000Z', { tagId: 'orig-tag' });
+    const initCup = makeCup('orig-c', '2026-03-01', '2026-03-01T09:05:00.000Z', { tagId: 'orig-tag' });
+    await Promise.all([mockTagRepo.saveAll([initTag]), mockSessionRepo.saveAll([initSession]), mockCoffeeRepo.saveAll([initCup])]);
 
-    await mockTagRepo.saveAll([initTag]);
-    await mockSessionRepo.saveAll([initSession]);
-    await mockCoffeeRepo.saveAll([initCup]);
-
-    const setTags = vi.fn();
-    const setSessions = vi.fn();
-    const setCoffeeCups = vi.fn();
-    const updateSettings = vi.fn(async () => {});
+    const setTags = vi.fn(), setSessions = vi.fn(), setCoffeeCups = vi.fn(), updateSettings = vi.fn(async () => {});
     const hook = renderHook(useBackupAndMigration, makeProps({ setTags, setSessions, setCoffeeCups, updateSettings }));
 
-    quotaFailKey = 'coffee_cups_v1';
-    await expect(
-      hook.result.importBackup(
-        makeBackup({
-          settings: { workDurationMinutes: 50 },
-          tags: [makeTag({ id: 'new-tag', name: 'New' })],
-          sessions: [makeSession({ id: 'new-s', tagId: 'new-tag', completedAt: '2026-03-01T15:00:00.000Z' })],
-          coffeeCups: [makeCup({ id: 'new-c', date: '2026-03-01', tagId: 'new-tag', createdAt: '2026-03-01T15:05:00.000Z' })],
-        }),
-        { overwriteSettings: true }
-      )
-    ).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    for (const failKey of ['coffee_cups_v1', 'tags_v1']) {
+      quotaFailKey = failKey;
+      await expect(
+        hook.result.importBackup(
+          makeBackup({ settings: { workDurationMinutes: 50 }, tags: [makeTag('new-tag', 'New')], sessions: [makeSession('new-s', '2026-03-01T15:00:00.000Z', { tagId: 'new-tag' })], coffeeCups: [makeCup('new-c', '2026-03-01', '2026-03-01T15:05:00.000Z', { tagId: 'new-tag' })] }),
+          { overwriteSettings: true }
+        ),
+        failKey
+      ).rejects.toMatchObject({ name: 'QuotaExceededError' });
 
-    quotaFailKey = null;
-    expect(await mockSessionRepo.getAll()).toEqual([initSession]);
-    expect(await mockCoffeeRepo.getAll()).toEqual([initCup]);
-    expect((await mockTagRepo.getAll()).map((t) => t.id)).toEqual(['orig-tag']);
-    expect(setTags).not.toHaveBeenCalled();
-    expect(setSessions).not.toHaveBeenCalled();
-    expect(setCoffeeCups).not.toHaveBeenCalled();
-    expect(updateSettings).not.toHaveBeenCalled();
+      quotaFailKey = null;
+      expect(await mockSessionRepo.getAll(), failKey).toEqual([initSession]);
+      expect(await mockCoffeeRepo.getAll(), failKey).toEqual([initCup]);
+      expect((await mockTagRepo.getAll()).map((t) => t.id), failKey).toEqual(['orig-tag']);
+      for (const spy of [setTags, setSessions, setCoffeeCups, updateSettings]) expect(spy, failKey).not.toHaveBeenCalled();
+    }
   });
 
   it('serializes concurrent guest mutations with importBackup without clobbering', async () => {
     const hook = renderHook(useBackupAndMigration, makeProps());
     await Promise.all([
-      hook.result.importBackup(
-        makeBackup({
-          sessions: [makeSession({ id: 'imp-s', completedAt: '2026-03-01T08:00:00.000Z' })],
-          coffeeCups: [makeCup({ id: 'imp-c', date: '2026-03-01', createdAt: '2026-03-01T08:10:00.000Z' })],
-        })
-      ),
-      mockSessionRepo.add(makeSession({ id: 'conc-s', completedAt: '2026-03-01T11:00:00.000Z' })),
+      hook.result.importBackup(makeBackup({ sessions: [makeSession('imp-s', '2026-03-01T08:00:00.000Z')], coffeeCups: [makeCup('imp-c', '2026-03-01', '2026-03-01T08:10:00.000Z')] })),
+      mockSessionRepo.add(makeSession('conc-s', '2026-03-01T11:00:00.000Z')),
       mockCoffeeRepo.addCup('2026-03-01', null),
     ]);
-
     expect((await mockSessionRepo.getAll()).map((s) => s.id).sort()).toEqual(['conc-s', 'imp-s']);
     expect(await mockCoffeeRepo.getAll()).toHaveLength(2);
   });
 
   it('chunks >2000 cloud records, aggregates exact server counts, and rejects offline imports', async () => {
-    const offlineHook = renderHook(
-      useBackupAndMigration,
-      makeProps({ isAuthenticated: true, convexSync: makeCloudSync({ isConvexConnected: false }) })
-    );
+    const offlineHook = renderHook(useBackupAndMigration, makeProps({ isAuthenticated: true, convexSync: makeCloudSync({ isConvexConnected: false }) }));
     await expect(offlineHook.result.importBackup(makeBackup())).rejects.toThrow(/active internet connection/);
 
     const chunkCalls: Array<{ tags: unknown[]; sessions: unknown[] }> = [];
@@ -384,10 +259,8 @@ describe('useBackupAndMigration importBackup', () => {
     const baseMs = Date.parse('2025-02-01T00:00:00.000Z');
     const res = await cloudHook.result.importBackup(
       makeBackup({
-        tags: [makeTag({ id: 'tag-c', name: 'Cloud Tag' })],
-        sessions: Array.from({ length: 2200 }, (_, i) =>
-          makeSession({ id: `cs-${i}`, tagId: 'tag-c', completedAt: new Date(baseMs + (2200 - i) * 60_000).toISOString() })
-        ),
+        tags: [makeTag('tag-c', 'Cloud Tag')],
+        sessions: Array.from({ length: 2200 }, (_, i) => makeSession(`cs-${i}`, new Date(baseMs + (2200 - i) * 60_000).toISOString(), { tagId: 'tag-c' })),
         settings: { shortBreakDurationMinutes: 7 },
       }),
       { overwriteSettings: true }
@@ -402,9 +275,7 @@ describe('useBackupAndMigration importBackup', () => {
   it('aborts cloud import on partial failure, sign-out, account switch, sync-gate, or disconnect', async () => {
     const baseMs = Date.parse('2025-03-01T00:00:00.000Z');
     const largeBackup = makeBackup({
-      sessions: Array.from({ length: 1200 }, (_, i) =>
-        makeSession({ id: `s-${i}`, completedAt: new Date(baseMs + i * 60_000).toISOString() })
-      ),
+      sessions: Array.from({ length: 1200 }, (_, i) => makeSession(`s-${i}`, new Date(baseMs + i * 60_000).toISOString())),
       settings: { workDurationMinutes: 45 },
     });
 
@@ -427,24 +298,21 @@ describe('useBackupAndMigration importBackup', () => {
     expect(calls).toBe(2);
     expect(failSettings).not.toHaveBeenCalled();
 
-    const scenarios: Array<{ label: string; mutate: (p: HookProps) => HookProps; expected: RegExp }> = [
-      { label: 'sign-out', mutate: (p) => ({ ...p, isAuthenticated: false }), expected: /account session changed/ },
-      { label: 'account switch', mutate: (p) => ({ ...p, convexSync: makeCloudSync({ userId: 'user-2' }) }), expected: /account session changed/ },
-      { label: 'sync-gate', mutate: (p) => ({ ...p, isSyncGateActive: true }), expected: /account session changed/ },
-      { label: 'disconnect', mutate: (p) => ({ ...p, convexSync: makeCloudSync({ isConvexConnected: false }) }), expected: /active internet connection/ },
+    const scenarios: Array<[string, (p: HookProps) => HookProps, RegExp]> = [
+      ['sign-out', (p) => ({ ...p, isAuthenticated: false }), /account session changed/],
+      ['account switch', (p) => ({ ...p, convexSync: makeCloudSync({ userId: 'user-2' }) }), /account session changed/],
+      ['sync-gate', (p) => ({ ...p, isSyncGateActive: true }), /account session changed/],
+      ['disconnect', (p) => ({ ...p, convexSync: makeCloudSync({ isConvexConnected: false }) }), /active internet connection/],
     ];
-
-    for (const { label, mutate, expected } of scenarios) {
+    for (const [label, mutate, expected] of scenarios) {
       const deferred = createDeferred<{ success: boolean; tagsAdded: number; sessionsAdded: number; coffeeAdded: number }>();
       const mutationFn = vi.fn(() => deferred.promise);
       const settingsSpy = vi.fn(async () => {});
       const baseProps = makeProps({ isAuthenticated: true, updateSettings: settingsSpy, convexSync: makeCloudSync({ importBackup: mutationFn }) });
       const hook = renderHook(useBackupAndMigration, baseProps);
-
       const pending = hook.result.importBackup(largeBackup, { overwriteSettings: true });
       hook.rerender(mutate(baseProps));
       deferred.resolve({ success: true, tagsAdded: 0, sessionsAdded: 400, coffeeAdded: 0 });
-
       await expect(pending, label).rejects.toThrow(expected);
       expect(mutationFn, label).toHaveBeenCalledTimes(1);
       expect(settingsSpy, label).not.toHaveBeenCalled();
@@ -453,11 +321,7 @@ describe('useBackupAndMigration importBackup', () => {
 
   it('handles empty chunked import, rejects double-submit, and reports partial settings failure', async () => {
     const mockChunk = vi.fn();
-    expect(await executeChunkedBackupImport({ tags: [], sessions: [], coffeeCups: [], importBackupChunk: mockChunk })).toEqual({
-      tagsAdded: 0,
-      sessionsAdded: 0,
-      coffeeAdded: 0,
-    });
+    expect(await executeChunkedBackupImport({ tags: [], sessions: [], coffeeCups: [], importBackupChunk: mockChunk })).toEqual({ tagsAdded: 0, sessionsAdded: 0, coffeeAdded: 0 });
     expect(mockChunk).not.toHaveBeenCalled();
 
     const deferred = createDeferred<{ success: boolean; tagsAdded: number; sessionsAdded: number; coffeeAdded: number }>();
@@ -469,18 +333,10 @@ describe('useBackupAndMigration importBackup', () => {
         convexSync: makeCloudSync({ importBackup: vi.fn(() => deferred.promise) }),
       })
     );
-
-    const backup = makeBackup({
-      sessions: [makeSession({ id: 'ds-1', completedAt: '2026-03-01T10:00:00.000Z' })],
-      settings: { workDurationMinutes: 35 },
-    });
-
+    const backup = makeBackup({ sessions: [makeSession('ds-1', '2026-03-01T10:00:00.000Z')], settings: { workDurationMinutes: 35 } });
     const first = hook.result.importBackup(backup, { overwriteSettings: true });
     await expect(hook.result.importBackup(backup)).rejects.toThrow('An import is already in progress.');
-
     deferred.resolve({ success: true, tagsAdded: 0, sessionsAdded: 1, coffeeAdded: 0 });
-    await expect(first).rejects.toThrow(
-      /Data merged \(1 sessions, 0 tags, 0 coffee cups\), but settings could not be updated: Settings write failed/
-    );
+    await expect(first).rejects.toThrow(/Data merged \(1 sessions, 0 tags, 0 coffee cups\), but settings could not be updated: Settings write failed/);
   });
 });

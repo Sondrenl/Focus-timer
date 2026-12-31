@@ -1,10 +1,12 @@
 import { v } from "convex/values";
 import { mutation } from "./_generated/server";
 import { requireUser, DEFAULT_TAGS } from "./authHelper";
-import { sanitizeTagColor, MAX_TAG_NAME_LENGTH, MAX_TAGS_PER_USER } from "./tags";
-import { TAG_ID_REGEX } from "./timerHelpers";
+import { sanitizeTagColor, MAX_TAGS_PER_USER } from "./tags";
 import {
   MAX_BACKUP_TAGS,
+  MAX_TAG_NAME_LENGTH,
+  MAX_RECORD_ID_LENGTH,
+  TAG_ID_REGEX,
   MAX_BACKUP_SESSIONS,
   MAX_BACKUP_COFFEE_CUPS,
   MAX_COFFEE_CUPS_PER_DAY,
@@ -28,14 +30,11 @@ function sanitizeOptionalIso(
   return ms === null ? fallback : new Date(ms).toISOString();
 }
 
-function mintUniqueTagId(
-  validTagIds: Set<string>,
-  counter: { value: number }
-): string {
-  let candidate = `tag-${Date.now()}-${(++counter.value).toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-  while (validTagIds.has(candidate)) {
+function mintUniqueTagId(validTagIds: Set<string>, counter: { value: number }): string {
+  let candidate: string;
+  do {
     candidate = `tag-${Date.now()}-${(++counter.value).toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
-  }
+  } while (validTagIds.has(candidate));
   return candidate;
 }
 
@@ -114,7 +113,7 @@ export const importBackup = mutation({
       }
       const sanitizedRunId =
         typeof s.timerRunId === "string" && s.timerRunId.trim().length > 0
-          ? s.timerRunId.trim().slice(0, 128)
+          ? s.timerRunId.trim().slice(0, MAX_RECORD_ID_LENGTH)
           : undefined;
       return [
         {

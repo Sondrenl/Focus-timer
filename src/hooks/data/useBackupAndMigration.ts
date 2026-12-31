@@ -19,7 +19,6 @@ import { markGuestDataModified } from '../../services/sync/offlineOutbox';
 import {
   ImportBackupOptions,
   ImportBackupResult,
-  sanitizeProfileForExport,
   validateBackupStructure,
   parseAndValidateBackupEntities,
   sanitizeBackupSettings,
@@ -28,17 +27,26 @@ import {
 import { executeChunkedBackupImport } from './useCloudMigration';
 import {
   MAX_BACKUP_TAGS,
+  MAX_RECORD_ID_LENGTH,
   MAX_COFFEE_CUPS_PER_DAY,
   createSessionDeduplicator,
 } from '../../../convex/defaultData';
 
-export { sanitizeProfileForExport };
+export function sanitizeProfileForExport(
+  profile: ReturnType<typeof useAuthProfile>['profile'] | null | undefined
+): BackupData['profile'] {
+  if (!profile) return undefined;
+  return {
+    displayName: profile.displayName,
+    avatarEmoji: profile.avatarEmoji,
+    dailyGoalMinutes: profile.dailyGoalMinutes,
+  };
+}
 
 interface UseBackupAndMigrationParams {
   isAuthenticated: boolean;
   isLoggingOut?: boolean;
   isExpectingCloudSession?: boolean;
-  isCloudUserHydrating?: boolean;
   isCloudWriteBlocked?: boolean;
   isSyncGateActive?: boolean;
   profile: ReturnType<typeof useAuthProfile>['profile'];
@@ -62,7 +70,6 @@ export function useBackupAndMigration({
   isAuthenticated,
   isLoggingOut = false,
   isExpectingCloudSession = false,
-  isCloudUserHydrating = false,
   isCloudWriteBlocked = false,
   isSyncGateActive = false,
   profile,
@@ -93,7 +100,7 @@ export function useBackupAndMigration({
     isAuthenticated,
     isLoggingOut,
     isExpectingCloudSession,
-    isCloudWriteBlocked: isCloudWriteBlocked || isCloudUserHydrating,
+    isCloudWriteBlocked,
     isSyncGateActive,
     isConvexConnected,
     currentUserId: (convexUser?.id ?? null) as string | null,
@@ -103,7 +110,7 @@ export function useBackupAndMigration({
     isAuthenticated,
     isLoggingOut,
     isExpectingCloudSession,
-    isCloudWriteBlocked: isCloudWriteBlocked || isCloudUserHydrating,
+    isCloudWriteBlocked,
     isSyncGateActive,
     isConvexConnected,
     currentUserId: convexUser?.id ?? null,
@@ -203,7 +210,7 @@ export function useBackupAndMigration({
           const counts = await executeChunkedBackupImport({
             tags: validTags,
             sessions: validSessions.map((s) => ({
-              id: s.id,
+              id: s.id || undefined,
               tagId: s.tagId || undefined,
               sessionType: s.sessionType,
               durationSeconds: s.durationSeconds,
@@ -211,7 +218,7 @@ export function useBackupAndMigration({
               timerRunId: s.timerRunId || undefined,
             })),
             coffeeCups: validCoffee.map((c) => ({
-              id: c.id,
+              id: c.id || undefined,
               date: c.date,
               tagId: c.tagId || undefined,
               createdAt: c.createdAt,
@@ -239,6 +246,17 @@ export function useBackupAndMigration({
 
         assertGuestValid();
         const idCounter = { value: 0 };
+        const pickRecordId = (
+          rawId: string,
+          prefix: 'session' | 'cup',
+          used: Set<string>
+        ): string => {
+          if (rawId && rawId.length <= MAX_RECORD_ID_LENGTH && !used.has(rawId)) {
+            used.add(rawId);
+            return rawId;
+          }
+          return mintUniqueRecordId(prefix, used, idCounter);
+        };
         let mergeOutcome: { tagsAdded: number; sessionsAdded: number; coffeeAdded: number };
 
         try {
@@ -309,11 +327,11 @@ export function useBackupAndMigration({
                 ) {
                   continue;
                 }
-                const id = existingSessionIds.has(s.id)
-                  ? mintUniqueRecordId('session', existingSessionIds, idCounter)
-                  : s.id;
-                existingSessionIds.add(id);
-                newSessions.push({ ...s, id, tagId: resolveTagId(s.tagId) });
+                newSessions.push({
+                  ...s,
+                  id: pickRecordId(s.id, 'session', existingSessionIds),
+                  tagId: resolveTagId(s.tagId),
+                });
               }
 
               const existingCupIds = new Set(existingCoffee.map((c) => c.id));
@@ -331,11 +349,11 @@ export function useBackupAndMigration({
                 if (existingCupKeys.has(key) || dayCount >= MAX_COFFEE_CUPS_PER_DAY) continue;
                 existingCupKeys.add(key);
                 cupCountByDate.set(c.date, dayCount + 1);
-                const id = existingCupIds.has(c.id)
-                  ? mintUniqueRecordId('cup', existingCupIds, idCounter)
-                  : c.id;
-                existingCupIds.add(id);
-                newCoffee.push({ ...c, id, tagId: resolveTagId(c.tagId) });
+                newCoffee.push({
+                  ...c,
+                  id: pickRecordId(c.id, 'cup', existingCupIds),
+                  tagId: resolveTagId(c.tagId),
+                });
               }
 
               return {

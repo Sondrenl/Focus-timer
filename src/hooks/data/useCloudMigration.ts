@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   tagRepository,
   sessionRepository,
@@ -19,8 +19,8 @@ import {
 } from '../../services/sync/offlineOutbox';
 import { clearCloudSnapshot, readCloudSnapshot } from '../../services/storage/cloudSnapshotCache';
 import { BACKUP_CHUNK_SIZE } from '../../utils/backupSanitizers';
+import { TAG_ID_REGEX } from '../../../convex/defaultData';
 
-const TAG_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 const DEFAULT_TAG_BY_ID = new Map(DEFAULT_TAGS.map((t) => [t.id, t]));
 
 type BackupTagInput = {
@@ -457,35 +457,6 @@ export function useCloudMigration({
     convexMutations,
   ]);
 
-  const syncBackupToConvexChunked = useCallback(
-    async (
-      tagsToSync: BackupTagInput[],
-      sessionsToSync: BackupSessionInput[],
-      cupsToSync: BackupCoffeeInput[],
-      options?: { assertCanContinue?: () => void }
-    ): Promise<ChunkedCounts> => {
-      if (isConvexConnectedRef.current === false) {
-        throw new Error('Cloud backup import requires an active internet connection.');
-      }
-      return executeChunkedBackupImport({
-        tags: tagsToSync,
-        sessions: sessionsToSync,
-        coffeeCups: cupsToSync,
-        assertCanContinue: () => {
-          if (isConvexConnectedRef.current === false) {
-            throw new Error('Cloud backup import requires an active internet connection.');
-          }
-          options?.assertCanContinue?.();
-        },
-        importBackupChunk: (payload) => convexMutationsRef.current.importBackup(payload),
-      });
-    },
-    []
-  );
-
-  const syncBackupToConvexChunkedRef = useRef(syncBackupToConvexChunked);
-  syncBackupToConvexChunkedRef.current = syncBackupToConvexChunked;
-
   useEffect(() => {
     if (!isAuthenticated || !isConvexConfigured) {
       authEpochRef.current += 1;
@@ -662,9 +633,9 @@ export function useCloudMigration({
             return remoteTagIds.has(mapped) && TAG_ID_REGEX.test(mapped) ? mapped : undefined;
           };
 
-          await syncBackupToConvexChunkedRef.current(
-            tagsToMerge,
-            localSessions.map((s) => ({
+          await executeChunkedBackupImport({
+            tags: tagsToMerge,
+            sessions: localSessions.map((s) => ({
               id: s.id,
               tagId: resolveTagRef(s.tagId),
               sessionType: s.sessionType,
@@ -672,20 +643,22 @@ export function useCloudMigration({
               completedAt: s.completedAt,
               timerRunId: s.timerRunId || undefined,
             })),
-            localCoffee.map((c) => ({
+            coffeeCups: localCoffee.map((c) => ({
               id: c.id,
               date: c.date,
               tagId: resolveTagRef(c.tagId),
               createdAt: c.createdAt,
             })),
-            {
-              assertCanContinue: () => {
-                if (!isAttemptStillValid()) {
-                  throw new Error('Cloud migration aborted due to auth state change.');
-                }
-              },
-            }
-          );
+            assertCanContinue: () => {
+              if (isConvexConnectedRef.current === false) {
+                throw new Error('Cloud backup import requires an active internet connection.');
+              }
+              if (!isAttemptStillValid()) {
+                throw new Error('Cloud migration aborted due to auth state change.');
+              }
+            },
+            importBackupChunk: (payload) => convexMutationsRef.current.importBackup(payload),
+          });
 
           if (!isAttemptStillValid()) {
             return;
@@ -762,7 +735,6 @@ export function useCloudMigration({
     (!convexUserId || syncedUserId !== convexUserId);
 
   return {
-    syncBackupToConvexChunked,
     isSyncGateActive,
   };
 }

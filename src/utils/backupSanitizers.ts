@@ -1,7 +1,7 @@
 import type { Tag } from '../types/tag';
 import type { CompletedSession } from '../types/session';
 import type { SessionType } from '../types/timer';
-import type { BackupData, UserProfile } from '../types/user';
+import type { BackupData } from '../types/user';
 import type { CoffeeCup } from '../types/coffee';
 import type { UserSettings } from '../types/settings';
 import { sanitizeHexColor } from './colors';
@@ -11,22 +11,19 @@ import {
   MAX_SHORT_BREAK_MINUTES,
   MAX_LONG_BREAK_MINUTES,
   MAX_LONG_BREAK_INTERVAL,
-  MAX_COFFEE_CUPS_PER_DAY,
   MAX_BACKUP_TAGS,
+  MAX_TAG_NAME_LENGTH,
+  MAX_RECORD_ID_LENGTH,
+  TAG_ID_REGEX,
   MAX_BACKUP_SESSIONS,
   MAX_BACKUP_COFFEE_CUPS,
   MAX_SESSION_DURATION_SECONDS,
   isCalendarDateWithinBounds,
   parseValidBoundedTimestampMs,
   synthesizeFallbackCupCreatedAt,
-  createSessionDeduplicator,
 } from '../../convex/defaultData';
 
-const TAG_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 export const BACKUP_CHUNK_SIZE = 400;
-
-const MAX_TAG_NAME_LENGTH = 50;
-const MAX_RECORD_ID_LENGTH = 128;
 const VALID_SESSION_TYPES = new Set<SessionType>(['WORK', 'SHORT_BREAK', 'LONG_BREAK']);
 
 export interface ImportBackupOptions {
@@ -38,17 +35,6 @@ export interface ImportBackupResult {
   sessionsAdded: number;
   coffeeAdded: number;
   settingsApplied: boolean;
-}
-
-export function sanitizeProfileForExport(
-  profile: UserProfile | null | undefined
-): BackupData['profile'] {
-  if (!profile) return undefined;
-  return {
-    displayName: profile.displayName,
-    avatarEmoji: profile.avatarEmoji,
-    dailyGoalMinutes: profile.dailyGoalMinutes,
-  };
 }
 
 export function mintUniqueRecordId(
@@ -70,21 +56,6 @@ export function mintUniqueRecordId(
 
   usedIds.add(candidate);
   return candidate;
-}
-
-function pickUniqueId(
-  raw: unknown,
-  prefix: 'session' | 'cup' | 'tag',
-  usedIds: Set<string>,
-  counter: { value: number },
-  isValid: (id: string) => boolean
-): string {
-  const trimmed = typeof raw === 'string' ? raw.trim() : '';
-  if (trimmed.length > 0 && isValid(trimmed) && !usedIds.has(trimmed)) {
-    usedIds.add(trimmed);
-    return trimmed;
-  }
-  return mintUniqueRecordId(prefix, usedIds, counter);
 }
 
 function clampNumber(
@@ -153,8 +124,6 @@ export function validateBackupStructure(raw: unknown): BackupData {
 export function parseAndValidateBackupEntities(data: BackupData, nowMs = Date.now()) {
   const nowIso = new Date(nowMs).toISOString();
   const idCounter = { value: 0 };
-  let skippedInvalidCount = 0;
-  let cappedCoffeeCups = 0;
 
   const rawImportTagIdMap = new Map<string, string>();
   const usedTagIds = new Set<string>();
@@ -162,16 +131,17 @@ export function parseAndValidateBackupEntities(data: BackupData, nowMs = Date.no
 
   for (const rawTag of Array.isArray(data.tags) ? data.tags : []) {
     const t = rawTag as Partial<Tag> | null | undefined;
-    if (!t || typeof t.name !== 'string' || t.name.trim().length === 0) {
-      skippedInvalidCount += 1;
-      continue;
-    }
+    if (!t || typeof t.name !== 'string' || t.name.trim().length === 0) continue;
 
-    const safeId = pickUniqueId(t.id, 'tag', usedTagIds, idCounter, (id) => TAG_ID_REGEX.test(id));
+    const trimmedId = typeof t.id === 'string' ? t.id.trim() : '';
+    const safeId =
+      trimmedId && TAG_ID_REGEX.test(trimmedId) && !usedTagIds.has(trimmedId)
+        ? (usedTagIds.add(trimmedId), trimmedId)
+        : mintUniqueRecordId('tag', usedTagIds, idCounter);
+
     if (typeof t.id === 'string' && t.id.length > 0) {
       if (!rawImportTagIdMap.has(t.id)) rawImportTagIdMap.set(t.id, safeId);
-      const trimmed = t.id.trim();
-      if (trimmed.length > 0 && !rawImportTagIdMap.has(trimmed)) rawImportTagIdMap.set(trimmed, safeId);
+      if (trimmedId && !rawImportTagIdMap.has(trimmedId)) rawImportTagIdMap.set(trimmedId, safeId);
     }
 
     const createdAtMs = parseValidBoundedTimestampMs(t.createdAt, nowMs);
@@ -195,10 +165,7 @@ export function parseAndValidateBackupEntities(data: BackupData, nowMs = Date.no
     return trimmed ? rawImportTagIdMap.get(tagRef) ?? rawImportTagIdMap.get(trimmed) ?? trimmed : null;
   };
 
-  const usedSessionIds = new Set<string>();
-  const sessionDeduper = createSessionDeduplicator();
   const validSessions: CompletedSession[] = [];
-
   for (const rawSession of Array.isArray(data.sessions) ? data.sessions : []) {
     const s = rawSession as Partial<CompletedSession> | null | undefined;
     const durationSeconds = Number(s?.durationSeconds);
@@ -212,77 +179,48 @@ export function parseAndValidateBackupEntities(data: BackupData, nowMs = Date.no
       durationSeconds > MAX_SESSION_DURATION_SECONDS ||
       completedAtMs === null
     ) {
-      skippedInvalidCount += 1;
       continue;
     }
 
-    const completedAt = new Date(completedAtMs).toISOString();
     const timerRunId =
       typeof s.timerRunId === 'string' && s.timerRunId.trim().length > 0
         ? s.timerRunId.trim().slice(0, MAX_RECORD_ID_LENGTH)
         : undefined;
 
-    if (!sessionDeduper.tryAccept({ sessionType: s.sessionType as SessionType, completedAt, completedAtMs, timerRunId })) {
-      continue;
-    }
-
     validSessions.push({
-      id: pickUniqueId(s.id, 'session', usedSessionIds, idCounter, (id) => id.length <= MAX_RECORD_ID_LENGTH),
+      id: typeof s.id === 'string' ? s.id.trim() : '',
       tagId: normalizeTagRef(s.tagId),
       sessionType: s.sessionType as SessionType,
       durationSeconds,
-      completedAt,
+      completedAt: new Date(completedAtMs).toISOString(),
       ...(timerRunId ? { timerRunId } : {}),
     });
   }
-  validSessions.sort((a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt));
 
   const rawCoffee = Array.isArray(data.coffeeCups) ? data.coffeeCups : [];
-  const usedCupIds = new Set<string>();
-  const seenCupKeys = new Set<string>();
-  const cupCountByDate = new Map<string, number>();
   const validCoffee: CoffeeCup[] = [];
-
   for (let idx = 0; idx < rawCoffee.length; idx++) {
     const c = rawCoffee[idx] as Partial<CoffeeCup> | null | undefined;
-    if (!c || typeof c.date !== 'string' || !isCalendarDateWithinBounds(c.date, nowMs)) {
-      skippedInvalidCount += 1;
-      continue;
-    }
+    if (!c || typeof c.date !== 'string' || !isCalendarDateWithinBounds(c.date, nowMs)) continue;
 
     let createdAt: string;
     if (typeof c.createdAt === 'string' && c.createdAt.trim().length > 0) {
       const ms = parseValidBoundedTimestampMs(c.createdAt, nowMs);
-      if (ms === null) {
-        skippedInvalidCount += 1;
-        continue;
-      }
+      if (ms === null) continue;
       createdAt = new Date(ms).toISOString();
     } else {
       createdAt = synthesizeFallbackCupCreatedAt(c.date, idx, rawCoffee.length, nowMs);
     }
 
-    const key = `${c.date}-${createdAt}`;
-    if (seenCupKeys.has(key)) continue;
-
-    const dayCount = cupCountByDate.get(c.date) ?? 0;
-    if (dayCount >= MAX_COFFEE_CUPS_PER_DAY) {
-      cappedCoffeeCups += 1;
-      continue;
-    }
-
-    seenCupKeys.add(key);
-    cupCountByDate.set(c.date, dayCount + 1);
     validCoffee.push({
-      id: pickUniqueId(c.id, 'cup', usedCupIds, idCounter, (id) => id.length <= MAX_RECORD_ID_LENGTH),
+      id: typeof c.id === 'string' ? c.id.trim() : '',
       date: c.date,
       tagId: normalizeTagRef(c.tagId),
       createdAt,
     });
   }
-  validCoffee.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
 
-  return { validTags, validSessions, validCoffee, skippedInvalidCount, cappedCoffeeCups };
+  return { validTags, validSessions, validCoffee };
 }
 
 /**

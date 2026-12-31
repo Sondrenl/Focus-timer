@@ -9,7 +9,6 @@ import {
   type ImportBackupOptions,
   type ImportBackupResult,
   validateBackupStructure,
-  parseAndValidateBackupEntities,
   sanitizeBackupSettings,
 } from '../../utils/backupSanitizers';
 
@@ -17,11 +16,6 @@ const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
 
 interface PendingImport {
   backup: BackupData;
-  sessions: number;
-  tags: number;
-  coffee: number;
-  skipped: number;
-  cappedCoffee: number;
   hasSettings: boolean;
   exportedDate: string | null;
 }
@@ -112,17 +106,11 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
       try {
         const parsed: unknown = JSON.parse(typeof reader.result === 'string' ? reader.result : '');
         const backup = validateBackupStructure(parsed);
-        const sanitized = parseAndValidateBackupEntities(backup);
         const exportedMs = Date.parse(backup.exportedAt);
 
         setOverwriteSettings(false);
         setPendingImport({
           backup,
-          sessions: sanitized.validSessions.length,
-          tags: sanitized.validTags.length,
-          coffee: sanitized.validCoffee.length,
-          skipped: sanitized.skippedInvalidCount,
-          cappedCoffee: sanitized.cappedCoffeeCups,
           hasSettings: sanitizeBackupSettings(backup.settings) !== null,
           exportedDate: Number.isNaN(exportedMs) ? null : new Date(exportedMs).toLocaleDateString(),
         });
@@ -276,22 +264,14 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
             <div className="p-3 rounded-2xl bg-md-surface-container text-xs text-md-on-surface-variant flex flex-col gap-1.5">
               <p className="font-semibold text-md-on-surface">Merge with existing data</p>
               <p className="leading-relaxed">
-                Existing sessions, tags, coffee cups, profile, and avatar are preserved. Duplicates are skipped automatically.
+                Existing sessions, tags, coffee cups, profile, and avatar are preserved. Duplicates and invalid entries are skipped automatically.
               </p>
               <div className="pt-1 border-t border-md-outline-variant/20 flex flex-col gap-1 tabular-nums">
-                <span>• Sessions: {pendingImport.sessions}</span>
-                <span>• Tags: {pendingImport.tags}</span>
-                <span>• Coffee cups: {pendingImport.coffee}</span>
+                <span>• Sessions: {pendingImport.backup.sessions.length}</span>
+                <span>• Tags: {pendingImport.backup.tags.length}</span>
+                <span>• Coffee cups: {pendingImport.backup.coffeeCups?.length ?? 0}</span>
                 {pendingImport.exportedDate && <span>• Exported: {pendingImport.exportedDate}</span>}
               </div>
-              {(pendingImport.skipped > 0 || pendingImport.cappedCoffee > 0) && (
-                <p className="pt-1 text-[11px] text-amber-800">
-                  {pendingImport.skipped > 0 &&
-                    `${pendingImport.skipped} invalid or future entries will be skipped. `}
-                  {pendingImport.cappedCoffee > 0 &&
-                    `${pendingImport.cappedCoffee} coffee cups exceed the 50/day limit and will be skipped.`}
-                </p>
-              )}
             </div>
 
             {pendingImport.hasSettings && (

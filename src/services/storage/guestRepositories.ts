@@ -7,10 +7,9 @@ import { SessionAttempt } from '../../types/telemetry';
 import { IStorageService, StorageSetOptions } from './IStorageService';
 import { toDateKey } from '../../utils/dates';
 import { sanitizeHexColor } from '../../utils/colors';
-import { MAX_COFFEE_CUPS_PER_DAY } from '../../../convex/defaultData';
+import { MAX_COFFEE_CUPS_PER_DAY, MAX_TAG_NAME_LENGTH } from '../../../convex/defaultData';
 
 const EPOCH_ISO = '1970-01-01T00:00:00.000Z';
-const MAX_TAG_NAME_LENGTH = 50;
 const MAX_TAGS_LIMIT = 100;
 const MAX_LOCAL_ATTEMPTS = 5000;
 const MAX_PAUSE_INTERVALS = 50;
@@ -446,6 +445,12 @@ export class TelemetryRepository extends QueuedRepository {
   }
 }
 
+type GuestDataSlice = {
+  tags: Tag[];
+  sessions: CompletedSession[];
+  coffeeCups: CoffeeCup[];
+};
+
 /**
  * Executes a guest-mode backup import atomically under exclusive locks across
  * tags -> sessions -> coffee repositories, rolling back prior writes on failure.
@@ -456,27 +461,9 @@ export async function runAtomicGuestImport<T>(
     sessionRepository: SessionRepository;
     coffeeRepository: CoffeeRepository;
   },
-  computeMerge: (current: {
-    tags: Tag[];
-    sessions: CompletedSession[];
-    coffeeCups: CoffeeCup[];
-  }) => {
-    tags: Tag[];
-    sessions: CompletedSession[];
-    coffeeCups: CoffeeCup[];
-    result: T;
-  },
-  onCommitted?: (committed: {
-    tags: Tag[];
-    sessions: CompletedSession[];
-    coffeeCups: CoffeeCup[];
-  }) => void
-): Promise<{
-  tags: Tag[];
-  sessions: CompletedSession[];
-  coffeeCups: CoffeeCup[];
-  result: T;
-}> {
+  computeMerge: (current: GuestDataSlice) => GuestDataSlice & { result: T },
+  onCommitted?: (committed: GuestDataSlice) => void
+): Promise<GuestDataSlice & { result: T }> {
   const { tagRepository: tagRepo, sessionRepository: sessionRepo, coffeeRepository: coffeeRepo } = repos;
 
   return tagRepo.runExclusive(() =>
