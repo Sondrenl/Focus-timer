@@ -96,18 +96,28 @@ export async function executeChunkedBackupImport(params: {
     return { tagsAdded, sessionsAdded, coffeeAdded };
   }
 
-  for (let i = 0; i < maxChunks; i++) {
-    assertCanContinue?.();
-    const res = await importBackupChunk({
-      mode: 'merge',
-      tags,
-      sessions: sortedSessions.slice(i * chunkSize, (i + 1) * chunkSize),
-      coffeeCups: sortedCups.slice(i * chunkSize, (i + 1) * chunkSize),
-    });
-    assertCanContinue?.();
-    tagsAdded += res?.tagsAdded ?? 0;
-    sessionsAdded += res?.sessionsAdded ?? 0;
-    coffeeAdded += res?.coffeeAdded ?? 0;
+  try {
+    for (let i = 0; i < maxChunks; i++) {
+      assertCanContinue?.();
+      const res = await importBackupChunk({
+        mode: 'merge',
+        tags,
+        sessions: sortedSessions.slice(i * chunkSize, (i + 1) * chunkSize),
+        coffeeCups: sortedCups.slice(i * chunkSize, (i + 1) * chunkSize),
+      });
+      tagsAdded += res?.tagsAdded ?? 0;
+      sessionsAdded += res?.sessionsAdded ?? 0;
+      coffeeAdded += res?.coffeeAdded ?? 0;
+      assertCanContinue?.();
+    }
+  } catch (err) {
+    if (tagsAdded + sessionsAdded + coffeeAdded > 0) {
+      const reason = (err instanceof Error ? err.message : 'unknown error').replace(/\.$/, '');
+      throw new Error(
+        `Partially imported (${sessionsAdded} sessions, ${tagsAdded} tags, ${coffeeAdded} coffee cups) before failing: ${reason}. You can safely re-import to merge the rest.`
+      );
+    }
+    throw err;
   }
 
   return { tagsAdded, sessionsAdded, coffeeAdded };

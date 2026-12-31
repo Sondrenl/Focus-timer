@@ -294,7 +294,9 @@ describe('useBackupAndMigration importBackup', () => {
         }),
       })
     );
-    await expect(partialHook.result.importBackup(largeBackup, { overwriteSettings: true })).rejects.toThrow('Network error');
+    await expect(partialHook.result.importBackup(largeBackup, { overwriteSettings: true })).rejects.toThrow(
+      /Partially imported \(400 sessions, 0 tags, 0 coffee cups\) before failing: Network error\. You can safely re-import to merge the rest\./
+    );
     expect(calls).toBe(2);
     expect(failSettings).not.toHaveBeenCalled();
 
