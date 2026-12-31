@@ -153,7 +153,9 @@ export function useConvexSync(
       addCup: wrapMutation(addCupMutation, 'addCup'),
       removeCup: wrapMutation(removeCupMutation, 'removeCup'),
       clearCoffee: wrapMutation(clearCoffeeMutation, 'clearCoffee'),
-      importBackup: wrapMutation(importBackupMutation, 'importBackup'),
+      importBackup: wrapMutation(importBackupMutation, 'importBackup', {
+        requireConnected: true,
+      }),
       upsertAttempt: wrapMutation(upsertAttemptMutation, 'upsertAttempt'),
       clearTelemetry: wrapMutation(clearTelemetryMutation, 'clearTelemetry'),
       registerPushSubscription: wrapMutation(

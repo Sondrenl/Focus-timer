@@ -1,5 +1,16 @@
 import { IStorageService, StorageSetOptions } from './IStorageService';
 
+export function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: string; code?: number };
+  return (
+    e.name === 'QuotaExceededError' ||
+    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    e.code === 22 ||
+    e.code === 1014
+  );
+}
+
 /**
  * Robust LocalStorage implementation of IStorageService with in-memory fallback
  * in case localStorage is unavailable (e.g. strict private browsing or disabled cookies).
@@ -34,17 +45,6 @@ export class LocalStorageService implements IStorageService {
       this.isLocalStorageAvailable = false;
       console.warn('LocalStorage unavailable. Falling back to in-memory storage.');
     }
-  }
-
-  private isQuotaExceededError(err: unknown): boolean {
-    if (!err || typeof err !== 'object') return false;
-    const e = err as { name?: string; code?: number };
-    return (
-      e.name === 'QuotaExceededError' ||
-      e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-      e.code === 22 ||
-      e.code === 1014
-    );
   }
 
   getItem<T>(key: string, defaultValue: T): T {
@@ -83,19 +83,22 @@ export class LocalStorageService implements IStorageService {
         this.memoryCache.delete(fullKey);
         this.hasWarnedQuota = false;
       } catch (err) {
-        this.memoryCache.set(fullKey, serialized);
-        if (this.isQuotaExceededError(err)) {
+        if (isQuotaExceededError(err)) {
           if (!this.hasWarnedQuota) {
             this.hasWarnedQuota = true;
             console.warn(
-              `LocalStorage quota exceeded while writing key "${key}". Keeping value in memory fallback.`,
+              options?.throwOnQuotaError === true
+                ? `LocalStorage quota exceeded while writing key "${key}". Aborting write.`
+                : `LocalStorage quota exceeded while writing key "${key}". Keeping value in memory fallback.`,
               err
             );
           }
           if (options?.throwOnQuotaError === true) {
             throw err;
           }
+          this.memoryCache.set(fullKey, serialized);
         } else {
+          this.memoryCache.set(fullKey, serialized);
           console.error(`Error writing key "${key}" to storage:`, err);
         }
       }

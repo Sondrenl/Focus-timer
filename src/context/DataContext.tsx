@@ -9,6 +9,10 @@ import { useSessionsData } from '../hooks/data/useSessionsData';
 import { useCoffeeData } from '../hooks/data/useCoffeeData';
 import { useCloudMigration } from '../hooks/data/useCloudMigration';
 import { useBackupAndMigration } from '../hooks/data/useBackupAndMigration';
+import {
+  ImportBackupOptions,
+  ImportBackupResult,
+} from '../utils/backupSanitizers';
 
 interface DataResetEvent {
   id: number;
@@ -32,6 +36,8 @@ export interface DataContextValue {
   addCoffeeCup: (tagId: string | null, date?: string) => Promise<CoffeeCup>;
   removeCoffeeCup: (date?: string, tagId?: string | null, cupId?: string) => Promise<boolean>;
   exportBackup: () => BackupData;
+  importBackup: (data: BackupData, options?: ImportBackupOptions) => Promise<ImportBackupResult>;
+  isSyncGateActive: boolean;
   resetAllData: (scope: 'sessions-only' | 'factory-reset') => Promise<void>;
   resetEvent: DataResetEvent | null;
 }
@@ -43,10 +49,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isAuthenticated,
     isLoggingOut,
     isExpectingCloudSession,
+    isCloudUserHydrating,
     isCloudWriteBlocked,
     cloudSnapshot,
     profile,
     settings,
+    updateSettings,
     resetProfileToDefaults,
     resetSettingsToDefaults,
     convexSync,
@@ -58,7 +66,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setResetEvent((prev) => ({ id: (prev?.id ?? 0) + 1, scope }));
   }, []);
 
-  const { isSyncGateActive } = useCloudMigration({
+  const { syncBackupToConvexChunked, isSyncGateActive } = useCloudMigration({
     isAuthenticated,
     convexSync,
     setActiveTagId: (id) => setActiveTagIdRef.current?.(id),
@@ -115,17 +123,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   setActiveTagIdRef.current = setActiveTagId;
 
-  const { exportBackup, resetAllData } = useBackupAndMigration({
+  const { exportBackup, importBackup, resetAllData } = useBackupAndMigration({
     isAuthenticated,
+    isLoggingOut,
     isExpectingCloudSession,
+    isCloudUserHydrating,
     isCloudWriteBlocked,
+    isSyncGateActive,
     profile,
     settings,
+    updateSettings,
     resetProfileToDefaults,
     resetSettingsToDefaults,
     convexSync,
+    syncBackupToConvexChunked,
     tags,
     setTags,
+    activeTagId,
     setActiveTagId,
     sessions,
     setSessions,
@@ -152,6 +166,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       addCoffeeCup,
       removeCoffeeCup,
       exportBackup,
+      importBackup,
+      isSyncGateActive,
       resetAllData,
       resetEvent,
     }),
@@ -172,6 +188,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       addCoffeeCup,
       removeCoffeeCup,
       exportBackup,
+      importBackup,
+      isSyncGateActive,
       resetAllData,
       resetEvent,
     ]

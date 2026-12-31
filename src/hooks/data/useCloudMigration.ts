@@ -18,10 +18,118 @@ import {
   setLocalDataOwner,
 } from '../../services/sync/offlineOutbox';
 import { clearCloudSnapshot, readCloudSnapshot } from '../../services/storage/cloudSnapshotCache';
+import { BACKUP_CHUNK_SIZE } from '../../utils/backupSanitizers';
 
-const BACKUP_CHUNK_SIZE = 400;
 const TAG_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 const DEFAULT_TAG_BY_ID = new Map(DEFAULT_TAGS.map((t) => [t.id, t]));
+
+export interface ChunkedBackupTagInput {
+  id?: string;
+  name: string;
+  color: string;
+  isArchived?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ChunkedBackupSessionInput {
+  id?: string;
+  tagId?: string | null;
+  sessionType: 'WORK' | 'SHORT_BREAK' | 'LONG_BREAK';
+  durationSeconds: number;
+  completedAt: string;
+  timerRunId?: string | null;
+}
+
+export interface ChunkedBackupCoffeeInput {
+  id?: string;
+  date: string;
+  tagId?: string | null;
+  createdAt?: string;
+}
+
+export interface ChunkedBackupImportResult {
+  tagsAdded: number;
+  sessionsAdded: number;
+  coffeeAdded: number;
+}
+
+/**
+ * Splits a backup import into chronologically sorted chunks, sends tags on
+ * every chunk so server-side tag remapping stays consistent, guards each chunk
+ * with assertCanContinue, and aggregates exact server-returned counts.
+ */
+export async function executeChunkedBackupImport(params: {
+  tags: ChunkedBackupTagInput[];
+  sessions: ChunkedBackupSessionInput[];
+  coffeeCups: ChunkedBackupCoffeeInput[];
+  chunkSize?: number;
+  assertCanContinue?: () => void;
+  importBackupChunk: (payload: {
+    mode: 'merge';
+    tags: ChunkedBackupTagInput[];
+    sessions: ChunkedBackupSessionInput[];
+    coffeeCups: ChunkedBackupCoffeeInput[];
+  }) => Promise<{
+    success: boolean;
+    tagsAdded?: number;
+    sessionsAdded?: number;
+    coffeeAdded?: number;
+  }>;
+}): Promise<ChunkedBackupImportResult> {
+  const {
+    tags,
+    sessions,
+    coffeeCups,
+    chunkSize = BACKUP_CHUNK_SIZE,
+    assertCanContinue,
+    importBackupChunk,
+  } = params;
+
+  const sortedSessions = [...sessions].sort(
+    (a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)
+  );
+  const sortedCups = [...coffeeCups].sort((a, b) => {
+    const dateCmp = a.date.localeCompare(b.date);
+    if (dateCmp !== 0) return dateCmp;
+    return (a.createdAt ?? '').localeCompare(b.createdAt ?? '');
+  });
+
+  const maxChunks = Math.max(
+    Math.ceil(sortedSessions.length / chunkSize),
+    Math.ceil(sortedCups.length / chunkSize),
+    tags.length > 0 ? 1 : 0
+  );
+
+  if (maxChunks === 0) {
+    assertCanContinue?.();
+    return { tagsAdded: 0, sessionsAdded: 0, coffeeAdded: 0 };
+  }
+
+  let tagsAdded = 0;
+  let sessionsAdded = 0;
+  let coffeeAdded = 0;
+
+  for (let i = 0; i < maxChunks; i++) {
+    assertCanContinue?.();
+    const sessionSlice = sortedSessions.slice(i * chunkSize, (i + 1) * chunkSize);
+    const cupSlice = sortedCups.slice(i * chunkSize, (i + 1) * chunkSize);
+
+    const res = await importBackupChunk({
+      mode: 'merge',
+      tags,
+      sessions: sessionSlice,
+      coffeeCups: cupSlice,
+    });
+
+    assertCanContinue?.();
+    tagsAdded += res?.tagsAdded ?? 0;
+    sessionsAdded += res?.sessionsAdded ?? 0;
+    coffeeAdded += res?.coffeeAdded ?? 0;
+  }
+
+  return { tagsAdded, sessionsAdded, coffeeAdded };
+}
 
 function isUntouchedDefaultTag(tag: Tag): boolean {
   const def = DEFAULT_TAG_BY_ID.get(tag.id);
@@ -324,6 +432,8 @@ export function useCloudMigration({
   convexSessionsRef.current = convexSessions;
   const convexCoffeeRef = useRef(convexCoffee);
   convexCoffeeRef.current = convexCoffee;
+  const isConvexConnectedRef = useRef(isConvexConnected);
+  isConvexConnectedRef.current = isConvexConnected;
   const convexMutationsRef = useRef(convexMutations);
   convexMutationsRef.current = convexMutations;
   const setActiveTagIdRef = useRef(setActiveTagId);
@@ -367,54 +477,28 @@ export function useCloudMigration({
 
   const syncBackupToConvexChunked = useCallback(
     async (
-      tagsToSync: Array<{
-        id?: string;
-        name: string;
-        color: string;
-        isArchived?: boolean;
-        createdAt?: string;
-        updatedAt?: string;
-      }>,
-      sessionsToSync: Array<{
-        id?: string;
-        tagId?: string | null;
-        sessionType: 'WORK' | 'SHORT_BREAK' | 'LONG_BREAK';
-        durationSeconds: number;
-        completedAt: string;
-        timerRunId?: string | null;
-      }>,
-      cupsToSync: Array<{
-        id?: string;
-        date: string;
-        tagId?: string | null;
-        createdAt?: string;
-      }>
-    ) => {
-      const maxChunks = Math.max(
-        1,
-        Math.ceil(sessionsToSync.length / BACKUP_CHUNK_SIZE),
-        Math.ceil(cupsToSync.length / BACKUP_CHUNK_SIZE)
-      );
-
-      for (let i = 0; i < maxChunks; i++) {
-        const sessionSlice = sessionsToSync.slice(
-          i * BACKUP_CHUNK_SIZE,
-          (i + 1) * BACKUP_CHUNK_SIZE
-        );
-        const cupSlice = cupsToSync.slice(
-          i * BACKUP_CHUNK_SIZE,
-          (i + 1) * BACKUP_CHUNK_SIZE
-        );
-
-        await convexMutations.importBackup({
-          mode: 'merge',
-          tags: i === 0 ? tagsToSync : [],
-          sessions: sessionSlice,
-          coffeeCups: cupSlice,
-        });
+      tagsToSync: ChunkedBackupTagInput[],
+      sessionsToSync: ChunkedBackupSessionInput[],
+      cupsToSync: ChunkedBackupCoffeeInput[],
+      options?: { assertCanContinue?: () => void }
+    ): Promise<ChunkedBackupImportResult> => {
+      if (isConvexConnectedRef.current === false) {
+        throw new Error('Cloud backup import requires an active internet connection.');
       }
+      return executeChunkedBackupImport({
+        tags: tagsToSync,
+        sessions: sessionsToSync,
+        coffeeCups: cupsToSync,
+        assertCanContinue: () => {
+          if (isConvexConnectedRef.current === false) {
+            throw new Error('Cloud backup import requires an active internet connection.');
+          }
+          options?.assertCanContinue?.();
+        },
+        importBackupChunk: (payload) => convexMutationsRef.current.importBackup(payload),
+      });
     },
-    [convexMutations]
+    []
   );
 
   const syncBackupToConvexChunkedRef = useRef(syncBackupToConvexChunked);
@@ -611,7 +695,14 @@ export function useCloudMigration({
               date: c.date,
               tagId: resolveTagRef(c.tagId),
               createdAt: c.createdAt,
-            }))
+            })),
+            {
+              assertCanContinue: () => {
+                if (!isAttemptStillValid()) {
+                  throw new Error('Cloud migration aborted due to auth state change.');
+                }
+              },
+            }
           );
 
           if (!isAttemptStillValid()) {

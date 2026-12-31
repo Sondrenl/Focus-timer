@@ -1,6 +1,7 @@
 export interface StorageSetOptions {
   /**
-   * When true, rethrows QuotaExceededError after updating the in-memory fallback cache.
+   * When true, rethrows QuotaExceededError WITHOUT writing the failed value
+   * into the in-memory fallback cache.
    * Defaults to false so callers that do not implement quota eviction do not crash.
    */
   throwOnQuotaError?: boolean;

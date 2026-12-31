@@ -8,6 +8,7 @@ import {
   resolveExistingUserTagId,
   MAX_FUTURE_TIMESTAMP_SKEW_MS,
 } from "./timerHelpers";
+import { MAX_COFFEE_CUPS_PER_DAY, isValidCalendarDateKey } from "./defaultData";
 
 const CLEAR_BATCH_SIZE = 2048;
 
@@ -83,8 +84,7 @@ export const addCup = mutation({
   },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx, true);
-    const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-    if (!DATE_REGEX.test(args.date)) {
+    if (!isValidCalendarDateKey(args.date)) {
       throw new Error("Invalid date format: must be YYYY-MM-DD.");
     }
 
@@ -93,9 +93,9 @@ export const addCup = mutation({
     const cupsToday = await ctx.db
       .query("coffee_cups")
       .withIndex("by_user_date", (q) => q.eq("userId", user._id).eq("date", args.date))
-      .take(50);
-    if (cupsToday.length >= 50) {
-      throw new Error("Maximum limit of 50 coffee cups per day reached.");
+      .take(MAX_COFFEE_CUPS_PER_DAY);
+    if (cupsToday.length >= MAX_COFFEE_CUPS_PER_DAY) {
+      throw new Error(`Maximum limit of ${MAX_COFFEE_CUPS_PER_DAY} coffee cups per day reached.`);
     }
 
     const nowMs = Date.now();

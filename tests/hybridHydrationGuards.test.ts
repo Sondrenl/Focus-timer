@@ -21,6 +21,8 @@ import {
 import { createRetryableLazyView } from '../src/components/ui/ViewErrorBoundary';
 import { CloudSyncCard } from '../src/components/profile/CloudSyncCard';
 import { ProfileSummaryCard } from '../src/components/profile/ProfileSummaryCard';
+import { DataManagementCard } from '../src/components/profile/DataManagementCard';
+import type { BackupData } from '../src/types/user';
 
 function createDeferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -816,6 +818,54 @@ describe('CloudSyncCard & ProfileSummaryCard timeout/offline guards', () => {
     expect(html).not.toContain('Focus Practitioner');
     expect(html).not.toContain('Focus Account');
     expect(html).not.toContain('animate-pulse');
+  });
+
+  it('renders Export and Import buttons and handles offline labels in DataManagementCard', () => {
+    const emptyBackup: BackupData = {
+      version: '3.1.0',
+      exportedAt: '2026-03-01T00:00:00.000Z',
+      tags: [],
+      sessions: [],
+      coffeeCups: [],
+    };
+    const html = renderToStaticMarkup(
+      React.createElement(DataManagementCard, {
+        exportBackup: () => emptyBackup,
+        importBackup: async () => ({
+          tagsAdded: 0,
+          sessionsAdded: 0,
+          coffeeAdded: 0,
+          settingsApplied: false,
+        }),
+        statusMessage: null,
+        errorMessage: null,
+        onStatusMessage: noop,
+        onErrorMessage: noop,
+      })
+    );
+    expect(html).toContain('Export');
+    expect(html).toContain('Import');
+    expect(html).toContain('Export or merge your backup data');
+
+    const offlineHtml = renderToStaticMarkup(
+      React.createElement(DataManagementCard, {
+        exportBackup: () => emptyBackup,
+        importBackup: async () => ({
+          tagsAdded: 0,
+          sessionsAdded: 0,
+          coffeeAdded: 0,
+          settingsApplied: false,
+        }),
+        statusMessage: null,
+        errorMessage: null,
+        onStatusMessage: noop,
+        onErrorMessage: noop,
+        isOfflineUnavailable: true,
+        isImportOfflineUnavailable: true,
+      })
+    );
+    expect(offlineHtml).toContain('Reconnect to export');
+    expect(offlineHtml).toContain('Reconnect to import');
   });
 });
 

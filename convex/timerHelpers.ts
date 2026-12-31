@@ -2,14 +2,14 @@ import { MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
 import { DEFAULT_SETTINGS, DEFAULT_TAGS } from "./authHelper";
+import { MAX_FUTURE_TIMESTAMP_SKEW_MS } from "./defaultData";
 import { TAG_ID_REGEX } from "./telemetryValidators";
 
-export { TAG_ID_REGEX };
+export { TAG_ID_REGEX, MAX_FUTURE_TIMESTAMP_SKEW_MS };
 
 export type TimerSessionType = "WORK" | "SHORT_BREAK" | "LONG_BREAK";
 
 const IDENTIFIER_REGEX = /^[a-zA-Z0-9_-]+$/;
-export const MAX_FUTURE_TIMESTAMP_SKEW_MS = 5 * 60 * 1000;
 
 export async function cancelScheduledJob(
   ctx: MutationCtx,
