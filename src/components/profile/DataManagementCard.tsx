@@ -194,7 +194,7 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
               </>
             ) : (
               <>
-                <Download className="w-4 h-4 mr-2" />
+                <Upload className="w-4 h-4 mr-2" />
                 <span>Export</span>
               </>
             )}
@@ -223,7 +223,7 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
               </>
             ) : (
               <>
-                <Upload className="w-4 h-4 mr-2" />
+                <Download className="w-4 h-4 mr-2" />
                 <span>Import</span>
               </>
             )}
