@@ -245,6 +245,13 @@ describe("Data Import Backend (convex/migrations.ts & convex/coffee.ts)", () => 
           timerRunId: "run-a",
         },
         {
+          // Exact same millisecond as run-a, distinct timerRunId -> accepted
+          sessionType: "WORK",
+          durationSeconds: 1500,
+          completedAt: new Date(baseMs).toISOString(),
+          timerRunId: "run-same-ms",
+        },
+        {
           // 66s after run-a and 46s after run-b, no timerRunId -> accepted
           sessionType: "WORK",
           durationSeconds: 1500,
@@ -254,7 +261,7 @@ describe("Data Import Backend (convex/migrations.ts & convex/coffee.ts)", () => 
       coffeeCups: [],
     });
 
-    expect(res.sessionsAdded).toBe(3);
+    expect(res.sessionsAdded).toBe(4);
   });
 
   it("validates calendar dates and rejects out-of-bounds future or rollover timestamps", async () => {

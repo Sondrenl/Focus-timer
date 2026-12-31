@@ -17,7 +17,13 @@ export const MAX_FUTURE_TIMESTAMP_SKEW_MS = 5 * 60 * 1000;
 export const MAX_FUTURE_DATE_OFFSET_MS = 14 * 60 * 60 * 1000 + MAX_FUTURE_TIMESTAMP_SKEW_MS;
 export const SESSION_DEDUP_WINDOW_MS = 45_000;
 
-export type DefaultSessionType = "WORK" | "SHORT_BREAK" | "LONG_BREAK";
+type SessionType = "WORK" | "SHORT_BREAK" | "LONG_BREAK";
+type DedupEntry = {
+  sessionType: SessionType;
+  completedAt: string;
+  completedAtMs: number;
+  timerRunId?: string;
+};
 
 const CALENDAR_DATE_KEY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_DATE_PREFIX_REGEX = /^(\d{4}-\d{2}-\d{2})(?:$|[T\s])/;
@@ -29,55 +35,35 @@ const ISO_DATE_PREFIX_REGEX = /^(\d{4}-\d{2}-\d{2})(?:$|[T\s])/;
 export function isValidCalendarDateKey(raw: string): boolean {
   const match = CALENDAR_DATE_KEY_REGEX.exec(raw);
   if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
   if (year < 1970 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
     return false;
   }
   const d = new Date(Date.UTC(year, month - 1, day));
-  return (
-    d.getUTCFullYear() === year &&
-    d.getUTCMonth() === month - 1 &&
-    d.getUTCDate() === day
-  );
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
 }
 
-/**
- * Validates that a YYYY-MM-DD date key is a real calendar date and not beyond
- * the furthest current local calendar date (UTC+14 + 5m clock skew).
- */
 export function isCalendarDateWithinBounds(dateKey: string, nowMs = Date.now()): boolean {
   if (!isValidCalendarDateKey(dateKey)) return false;
-  const maxDateKey = new Date(nowMs + MAX_FUTURE_DATE_OFFSET_MS).toISOString().slice(0, 10);
-  return dateKey <= maxDateKey;
+  return dateKey <= new Date(nowMs + MAX_FUTURE_DATE_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 /**
  * Parses a timestamp string and rejects malformed, rollover, pre-epoch, or
  * out-of-bounds future timestamps (> nowMs + MAX_FUTURE_TIMESTAMP_SKEW_MS).
  */
-export function parseValidBoundedTimestampMs(
-  raw: unknown,
-  nowMs = Date.now()
-): number | null {
+export function parseValidBoundedTimestampMs(raw: unknown, nowMs = Date.now()): number | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (trimmed.length === 0 || trimmed.length > 64) return null;
   const prefixMatch = ISO_DATE_PREFIX_REGEX.exec(trimmed);
-  if (prefixMatch && !isValidCalendarDateKey(prefixMatch[1])) {
-    return null;
-  }
+  if (prefixMatch && !isValidCalendarDateKey(prefixMatch[1])) return null;
   const ms = Date.parse(trimmed);
-  if (!Number.isFinite(ms) || ms < 0 || ms > nowMs + MAX_FUTURE_TIMESTAMP_SKEW_MS) {
-    return null;
-  }
-  return ms;
+  return Number.isFinite(ms) && ms >= 0 && ms <= nowMs + MAX_FUTURE_TIMESTAMP_SKEW_MS ? ms : null;
 }
 
 /**
- * Synthesizes a deterministic, distinct, non-future ISO timestamp for a coffee cup
- * whose backup record omitted createdAt.
+ * Deterministic, distinct, non-future ISO timestamp for coffee cups missing createdAt.
  */
 export function synthesizeFallbackCupCreatedAt(
   dateKey: string,
@@ -85,32 +71,17 @@ export function synthesizeFallbackCupCreatedAt(
   totalCount: number,
   nowMs = Date.now()
 ): string {
-  const noonMs = Date.parse(`${dateKey}T12:00:00.000Z`);
-  if (Number.isFinite(noonMs) && noonMs + index <= nowMs) {
-    return new Date(noonMs + index).toISOString();
+  const candidates = [
+    Date.parse(`${dateKey}T12:00:00.000Z`),
+    Date.parse(`${dateKey}T00:00:00.000Z`),
+    Math.floor(nowMs / 86_400_000) * 86_400_000,
+  ];
+  for (const base of candidates) {
+    if (Number.isFinite(base) && base + index <= nowMs) {
+      return new Date(base + index).toISOString();
+    }
   }
-  const midnightMs = Date.parse(`${dateKey}T00:00:00.000Z`);
-  if (Number.isFinite(midnightMs) && midnightMs + index <= nowMs) {
-    return new Date(midnightMs + index).toISOString();
-  }
-  const utcDayStartMs = Math.floor(nowMs / 86_400_000) * 86_400_000;
-  if (utcDayStartMs + index <= nowMs) {
-    return new Date(utcDayStartMs + index).toISOString();
-  }
-  const safeMs = Math.max(0, nowMs - Math.max(0, totalCount - 1 - index));
-  return new Date(safeMs).toISOString();
-}
-
-export interface SessionDedupEntry {
-  sessionType: DefaultSessionType;
-  completedAt: string;
-  completedAtMs: number;
-  timerRunId?: string;
-}
-
-interface BucketEntry {
-  ms: number;
-  timerRunId?: string;
+  return new Date(Math.max(0, nowMs - Math.max(0, totalCount - 1 - index))).toISOString();
 }
 
 /**
@@ -118,52 +89,32 @@ interface BucketEntry {
  */
 export function createSessionDeduplicator() {
   const runIds = new Set<string>();
-  const exactKeys = new Set<string>();
-  const bucketsByType: Record<DefaultSessionType, Map<number, BucketEntry[]>> = {
+  const bucketsByType: Record<SessionType, Map<number, Array<{ ms: number; timerRunId?: string }>>> = {
     WORK: new Map(),
     SHORT_BREAK: new Map(),
     LONG_BREAK: new Map(),
   };
 
-  const indexEntry = (entry: SessionDedupEntry) => {
-    if (entry.timerRunId) {
-      runIds.add(entry.timerRunId);
-    }
-    exactKeys.add(`${entry.sessionType}-${entry.completedAt}`);
+  const indexEntry = (entry: DedupEntry) => {
+    if (entry.timerRunId) runIds.add(entry.timerRunId);
     const bucketIdx = Math.floor(entry.completedAtMs / SESSION_DEDUP_WINDOW_MS);
-    const typeBuckets = bucketsByType[entry.sessionType];
-    const bucket = typeBuckets.get(bucketIdx);
-    const item: BucketEntry = { ms: entry.completedAtMs, timerRunId: entry.timerRunId };
-    if (bucket) {
-      bucket.push(item);
-    } else {
-      typeBuckets.set(bucketIdx, [item]);
-    }
+    const map = bucketsByType[entry.sessionType];
+    const item = { ms: entry.completedAtMs, timerRunId: entry.timerRunId };
+    const bucket = map.get(bucketIdx);
+    if (bucket) bucket.push(item);
+    else map.set(bucketIdx, [item]);
   };
 
   return {
-    addExisting(entry: SessionDedupEntry): void {
-      indexEntry(entry);
-    },
-    tryAccept(entry: SessionDedupEntry): boolean {
-      if (entry.timerRunId && runIds.has(entry.timerRunId)) {
-        return false;
-      }
-      if (exactKeys.has(`${entry.sessionType}-${entry.completedAt}`)) {
-        return false;
-      }
+    addExisting: indexEntry,
+    tryAccept(entry: DedupEntry): boolean {
+      if (entry.timerRunId && runIds.has(entry.timerRunId)) return false;
       const bucketIdx = Math.floor(entry.completedAtMs / SESSION_DEDUP_WINDOW_MS);
-      const typeBuckets = bucketsByType[entry.sessionType];
+      const map = bucketsByType[entry.sessionType];
       for (let b = bucketIdx - 1; b <= bucketIdx + 1; b++) {
-        const items = typeBuckets.get(b);
-        if (!items) continue;
-        for (const existing of items) {
-          if (Math.abs(existing.ms - entry.completedAtMs) > SESSION_DEDUP_WINDOW_MS) {
-            continue;
-          }
-          if (entry.timerRunId && existing.timerRunId && entry.timerRunId !== existing.timerRunId) {
-            continue;
-          }
+        for (const existing of map.get(b) ?? []) {
+          if (Math.abs(existing.ms - entry.completedAtMs) > SESSION_DEDUP_WINDOW_MS) continue;
+          if (entry.timerRunId && existing.timerRunId && entry.timerRunId !== existing.timerRunId) continue;
           return false;
         }
       }

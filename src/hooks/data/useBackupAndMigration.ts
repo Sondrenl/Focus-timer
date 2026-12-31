@@ -25,10 +25,7 @@ import {
   sanitizeBackupSettings,
   mintUniqueRecordId,
 } from '../../utils/backupSanitizers';
-import {
-  executeChunkedBackupImport,
-  type useCloudMigration,
-} from './useCloudMigration';
+import { executeChunkedBackupImport } from './useCloudMigration';
 import {
   MAX_BACKUP_TAGS,
   MAX_COFFEE_CUPS_PER_DAY,
@@ -50,7 +47,6 @@ interface UseBackupAndMigrationParams {
   resetProfileToDefaults: ReturnType<typeof useAuthProfile>['resetProfileToDefaults'];
   resetSettingsToDefaults: ReturnType<typeof useAuthProfile>['resetSettingsToDefaults'];
   convexSync: ReturnType<typeof useAuthProfile>['convexSync'];
-  syncBackupToConvexChunked?: ReturnType<typeof useCloudMigration>['syncBackupToConvexChunked'];
   tags: Tag[];
   setTags: React.Dispatch<React.SetStateAction<Tag[]>>;
   activeTagId?: string | null;
@@ -75,7 +71,6 @@ export function useBackupAndMigration({
   resetProfileToDefaults,
   resetSettingsToDefaults,
   convexSync,
-  syncBackupToConvexChunked,
   tags,
   setTags,
   activeTagId = null,
@@ -94,23 +89,27 @@ export function useBackupAndMigration({
   } = convexSync;
   const isCloudMode = isConvexConfigured && isAuthenticated;
 
-  const isAuthenticatedRef = useRef<boolean>(isAuthenticated);
-  isAuthenticatedRef.current = isAuthenticated;
-  const isLoggingOutRef = useRef<boolean>(isLoggingOut);
-  isLoggingOutRef.current = isLoggingOut;
-  const isExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
-  isExpectingCloudSessionRef.current = isExpectingCloudSession;
-  const isCloudWriteBlockedRef = useRef<boolean>(isCloudWriteBlocked || isCloudUserHydrating);
-  isCloudWriteBlockedRef.current = isCloudWriteBlocked || isCloudUserHydrating;
-  const isSyncGateActiveRef = useRef<boolean>(isSyncGateActive);
-  isSyncGateActiveRef.current = isSyncGateActive;
-  const isConvexConnectedRef = useRef<boolean>(isConvexConnected);
-  isConvexConnectedRef.current = isConvexConnected;
-  const currentUserIdRef = useRef<string | null>(convexUser?.id ?? null);
-  currentUserIdRef.current = convexUser?.id ?? null;
-  const activeTagIdRef = useRef<string | null>(activeTagId);
-  activeTagIdRef.current = activeTagId;
-  const isImportingRef = useRef<boolean>(false);
+  const liveStateRef = useRef({
+    isAuthenticated,
+    isLoggingOut,
+    isExpectingCloudSession,
+    isCloudWriteBlocked: isCloudWriteBlocked || isCloudUserHydrating,
+    isSyncGateActive,
+    isConvexConnected,
+    currentUserId: (convexUser?.id ?? null) as string | null,
+    activeTagId,
+  });
+  liveStateRef.current = {
+    isAuthenticated,
+    isLoggingOut,
+    isExpectingCloudSession,
+    isCloudWriteBlocked: isCloudWriteBlocked || isCloudUserHydrating,
+    isSyncGateActive,
+    isConvexConnected,
+    currentUserId: convexUser?.id ?? null,
+    activeTagId,
+  };
+  const isImportingRef = useRef(false);
 
   const exportBackup = useCallback((): BackupData => {
     const sortedSessions = [...sessions].sort(
@@ -139,11 +138,12 @@ export function useBackupAndMigration({
         throw new Error('An import is already in progress.');
       }
 
+      const state = liveStateRef.current;
       if (
-        isCloudWriteBlockedRef.current ||
-        isSyncGateActiveRef.current ||
-        isLoggingOutRef.current ||
-        (!isCloudMode && isExpectingCloudSessionRef.current)
+        state.isCloudWriteBlocked ||
+        state.isSyncGateActive ||
+        state.isLoggingOut ||
+        (!isCloudMode && state.isExpectingCloudSession)
       ) {
         throw new Error('Cloud session is still syncing. Please try again in a moment.');
       }
@@ -155,155 +155,127 @@ export function useBackupAndMigration({
         ? sanitizeBackupSettings(validatedData.settings)
         : null;
 
+      const applyOptionalSettings = async (
+        counts: { tagsAdded: number; sessionsAdded: number; coffeeAdded: number },
+        assertValid: () => void
+      ): Promise<boolean> => {
+        if (!safeSettings || Object.keys(safeSettings).length === 0 || !updateSettings) {
+          return false;
+        }
+        assertValid();
+        try {
+          await updateSettings(safeSettings);
+          return true;
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : 'unknown error';
+          throw new Error(
+            `Data merged (${counts.sessionsAdded} sessions, ${counts.tagsAdded} tags, ${counts.coffeeAdded} coffee cups), but settings could not be updated: ${reason}`
+          );
+        }
+      };
+
       isImportingRef.current = true;
       try {
         if (isCloudMode) {
-          const startUserId = currentUserIdRef.current;
+          const startUserId = liveStateRef.current.currentUserId;
           if (!startUserId) {
             throw new Error('Cloud session is still syncing. Please try again in a moment.');
           }
-          if (isConvexConnectedRef.current === false) {
-            throw new Error('Cloud backup import requires an active internet connection.');
-          }
 
-          const assertCloudImportStillValid = () => {
+          const assertCloudValid = () => {
+            const cur = liveStateRef.current;
             if (
-              !isAuthenticatedRef.current ||
-              isLoggingOutRef.current ||
-              isSyncGateActiveRef.current ||
-              isCloudWriteBlockedRef.current ||
-              currentUserIdRef.current !== startUserId
+              !cur.isAuthenticated ||
+              cur.isLoggingOut ||
+              cur.isSyncGateActive ||
+              cur.isCloudWriteBlocked ||
+              cur.currentUserId !== startUserId
             ) {
               throw new Error('Import aborted because your account session changed.');
             }
-            if (isConvexConnectedRef.current === false) {
+            if (cur.isConvexConnected === false) {
               throw new Error('Cloud backup import requires an active internet connection.');
             }
           };
 
-          const tagsPayload = validTags.map((t) => ({
-            id: t.id,
-            name: t.name,
-            color: t.color,
-            isArchived: t.isArchived,
-            createdAt: t.createdAt,
-            updatedAt: t.updatedAt,
-          }));
-          const sessionsPayload = validSessions.map((s) => ({
-            id: s.id,
-            tagId: s.tagId || undefined,
-            sessionType: s.sessionType,
-            durationSeconds: s.durationSeconds,
-            completedAt: s.completedAt,
-            timerRunId: s.timerRunId || undefined,
-          }));
-          const coffeePayload = validCoffee.map((c) => ({
-            id: c.id,
-            date: c.date,
-            tagId: c.tagId || undefined,
-            createdAt: c.createdAt,
-          }));
+          assertCloudValid();
 
-          const counts = syncBackupToConvexChunked
-            ? await syncBackupToConvexChunked(
-                tagsPayload,
-                sessionsPayload,
-                coffeePayload,
-                { assertCanContinue: assertCloudImportStillValid }
-              )
-            : await executeChunkedBackupImport({
-                tags: tagsPayload,
-                sessions: sessionsPayload,
-                coffeeCups: coffeePayload,
-                assertCanContinue: assertCloudImportStillValid,
-                importBackupChunk: (payload) => convexMutations.importBackup(payload),
-              });
+          const counts = await executeChunkedBackupImport({
+            tags: validTags,
+            sessions: validSessions.map((s) => ({
+              id: s.id,
+              tagId: s.tagId || undefined,
+              sessionType: s.sessionType,
+              durationSeconds: s.durationSeconds,
+              completedAt: s.completedAt,
+              timerRunId: s.timerRunId || undefined,
+            })),
+            coffeeCups: validCoffee.map((c) => ({
+              id: c.id,
+              date: c.date,
+              tagId: c.tagId || undefined,
+              createdAt: c.createdAt,
+            })),
+            assertCanContinue: assertCloudValid,
+            importBackupChunk: (payload) => convexMutations.importBackup(payload),
+          });
 
-          let settingsApplied = false;
-          if (safeSettings && Object.keys(safeSettings).length > 0 && updateSettings) {
-            assertCloudImportStillValid();
-            try {
-              await updateSettings(safeSettings);
-              settingsApplied = true;
-            } catch (settingsErr) {
-              const reason =
-                settingsErr instanceof Error ? settingsErr.message : 'unknown error';
-              throw new Error(
-                `Data merged (${counts.sessionsAdded} sessions, ${counts.tagsAdded} tags, ${counts.coffeeAdded} coffee cups), but settings could not be updated: ${reason}`
-              );
-            }
-          }
-
-          return {
-            tagsAdded: counts.tagsAdded,
-            sessionsAdded: counts.sessionsAdded,
-            coffeeAdded: counts.coffeeAdded,
-            settingsApplied,
-          };
+          const settingsApplied = await applyOptionalSettings(counts, assertCloudValid);
+          return { ...counts, settingsApplied };
         }
 
-        const assertGuestImportStillValid = () => {
+        const assertGuestValid = () => {
+          const cur = liveStateRef.current;
           if (
-            isAuthenticatedRef.current ||
-            isExpectingCloudSessionRef.current ||
-            isSyncGateActiveRef.current ||
-            isCloudWriteBlockedRef.current ||
-            isLoggingOutRef.current
+            cur.isAuthenticated ||
+            cur.isExpectingCloudSession ||
+            cur.isSyncGateActive ||
+            cur.isCloudWriteBlocked ||
+            cur.isLoggingOut
           ) {
             throw new Error('Import aborted because your account session changed.');
           }
         };
 
-        assertGuestImportStillValid();
-
+        assertGuestValid();
         const idCounter = { value: 0 };
         let mergeOutcome: { tagsAdded: number; sessionsAdded: number; coffeeAdded: number };
 
         try {
           const committed = await runAtomicGuestImport(
-            {
-              tagRepository,
-              sessionRepository,
-              coffeeRepository,
-            },
+            { tagRepository, sessionRepository, coffeeRepository },
             ({ tags: existingTags, sessions: existingSessions, coffeeCups: existingCoffee }) => {
-              assertGuestImportStillValid();
+              assertGuestValid();
 
               const existingTagIds = new Set(existingTags.map((t) => t.id));
               const existingTagByName = new Map(
                 existingTags.map((t) => [t.name.toLowerCase().trim(), t.id])
               );
-              const tagIdRemap = new Map<string, string>();
-              for (const t of existingTags) {
-                tagIdRemap.set(t.id, t.id);
-              }
-
-              const newTagsToKeep: Tag[] = [];
-              let tagsAdded = 0;
+              const tagIdRemap = new Map(existingTags.map((t) => [t.id, t.id]));
+              const newTags: Tag[] = [];
 
               for (const t of validTags) {
                 const nameKey = t.name.toLowerCase().trim();
                 const matchedId = existingTagByName.get(nameKey);
                 if (matchedId) {
                   tagIdRemap.set(t.id, matchedId);
-                } else {
-                  const canonicalId = existingTagIds.has(t.id)
-                    ? mintUniqueRecordId('tag', existingTagIds, idCounter)
-                    : t.id;
-                  existingTagIds.add(canonicalId);
-                  existingTagByName.set(nameKey, canonicalId);
-                  tagIdRemap.set(t.id, canonicalId);
-                  newTagsToKeep.push({ ...t, id: canonicalId });
-                  tagsAdded += 1;
+                  continue;
                 }
+                const canonicalId = existingTagIds.has(t.id)
+                  ? mintUniqueRecordId('tag', existingTagIds, idCounter)
+                  : t.id;
+                existingTagIds.add(canonicalId);
+                existingTagByName.set(nameKey, canonicalId);
+                tagIdRemap.set(t.id, canonicalId);
+                newTags.push({ ...t, id: canonicalId });
               }
 
-              const finalTags = [...existingTags, ...newTagsToKeep];
+              const finalTags = [...existingTags, ...newTags];
               if (finalTags.length > MAX_BACKUP_TAGS) {
                 throw new Error(`Cannot exceed maximum limit of ${MAX_BACKUP_TAGS} tags.`);
               }
 
-              const resolveMergedTagId = (rawTagId?: string | null): string | null => {
+              const resolveTagId = (rawTagId?: string | null): string | null => {
                 if (!rawTagId) return null;
                 const mapped = tagIdRemap.get(rawTagId) ?? rawTagId;
                 return existingTagIds.has(mapped) ? mapped : null;
@@ -323,99 +295,72 @@ export function useBackupAndMigration({
                 }
               }
 
-              const newSessionsToKeep: CompletedSession[] = [];
-              let sessionsAdded = 0;
-
+              const newSessions: CompletedSession[] = [];
               for (const s of validSessions) {
-                const completedAtMs = Date.parse(s.completedAt);
-                if (Number.isNaN(completedAtMs)) continue;
+                const ms = Date.parse(s.completedAt);
+                if (Number.isNaN(ms)) continue;
                 if (
                   !sessionDeduper.tryAccept({
                     sessionType: s.sessionType,
                     completedAt: s.completedAt,
-                    completedAtMs,
+                    completedAtMs: ms,
                     timerRunId: s.timerRunId || undefined,
                   })
                 ) {
                   continue;
                 }
-
-                const safeSessionId = existingSessionIds.has(s.id)
+                const id = existingSessionIds.has(s.id)
                   ? mintUniqueRecordId('session', existingSessionIds, idCounter)
                   : s.id;
-                existingSessionIds.add(safeSessionId);
-
-                newSessionsToKeep.push({
-                  ...s,
-                  id: safeSessionId,
-                  tagId: resolveMergedTagId(s.tagId),
-                });
-                sessionsAdded += 1;
+                existingSessionIds.add(id);
+                newSessions.push({ ...s, id, tagId: resolveTagId(s.tagId) });
               }
-
-              const finalSessions = [...existingSessions, ...newSessionsToKeep].sort(
-                (a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)
-              );
 
               const existingCupIds = new Set(existingCoffee.map((c) => c.id));
               const existingCupKeys = new Set<string>();
               const cupCountByDate = new Map<string, number>();
-
               for (const c of existingCoffee) {
                 existingCupKeys.add(`${c.date}-${c.createdAt}`);
                 cupCountByDate.set(c.date, (cupCountByDate.get(c.date) ?? 0) + 1);
               }
 
-              const newCoffeeToKeep: CoffeeCup[] = [];
-              let coffeeAdded = 0;
-
+              const newCoffee: CoffeeCup[] = [];
               for (const c of validCoffee) {
-                const cupKey = `${c.date}-${c.createdAt}`;
-                if (existingCupKeys.has(cupKey)) {
-                  continue;
-                }
-                const currentDayCount = cupCountByDate.get(c.date) ?? 0;
-                if (currentDayCount >= MAX_COFFEE_CUPS_PER_DAY) {
-                  continue;
-                }
-                existingCupKeys.add(cupKey);
-                cupCountByDate.set(c.date, currentDayCount + 1);
-
-                const safeCupId = existingCupIds.has(c.id)
+                const key = `${c.date}-${c.createdAt}`;
+                const dayCount = cupCountByDate.get(c.date) ?? 0;
+                if (existingCupKeys.has(key) || dayCount >= MAX_COFFEE_CUPS_PER_DAY) continue;
+                existingCupKeys.add(key);
+                cupCountByDate.set(c.date, dayCount + 1);
+                const id = existingCupIds.has(c.id)
                   ? mintUniqueRecordId('cup', existingCupIds, idCounter)
                   : c.id;
-                existingCupIds.add(safeCupId);
-
-                newCoffeeToKeep.push({
-                  ...c,
-                  id: safeCupId,
-                  tagId: resolveMergedTagId(c.tagId),
-                });
-                coffeeAdded += 1;
+                existingCupIds.add(id);
+                newCoffee.push({ ...c, id, tagId: resolveTagId(c.tagId) });
               }
-
-              const finalCoffee = [...existingCoffee, ...newCoffeeToKeep].sort(
-                (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
-              );
 
               return {
                 tags: finalTags,
-                sessions: finalSessions,
-                coffeeCups: finalCoffee,
-                result: { tagsAdded, sessionsAdded, coffeeAdded },
+                sessions: [...existingSessions, ...newSessions].sort(
+                  (a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)
+                ),
+                coffeeCups: [...existingCoffee, ...newCoffee],
+                result: {
+                  tagsAdded: newTags.length,
+                  sessionsAdded: newSessions.length,
+                  coffeeAdded: newCoffee.length,
+                },
               };
             },
             (committedState) => {
               setTags(committedState.tags);
               setSessions(committedState.sessions);
               setCoffeeCups(committedState.coffeeCups);
-              const currentActiveId = activeTagIdRef.current;
+              const currentActiveId = liveStateRef.current.activeTagId;
               if (
                 !currentActiveId ||
                 !committedState.tags.some((t) => t.id === currentActiveId && !t.isArchived)
               ) {
-                const nextActive = committedState.tags.find((t) => !t.isArchived);
-                setActiveTagId(nextActive?.id ?? null);
+                setActiveTagId(committedState.tags.find((t) => !t.isArchived)?.id ?? null);
               }
             }
           );
@@ -432,33 +377,12 @@ export function useBackupAndMigration({
           throw err;
         }
 
-        if (
-          mergeOutcome.tagsAdded > 0 ||
-          mergeOutcome.sessionsAdded > 0 ||
-          mergeOutcome.coffeeAdded > 0
-        ) {
+        if (mergeOutcome.tagsAdded + mergeOutcome.sessionsAdded + mergeOutcome.coffeeAdded > 0) {
           markGuestDataModified();
         }
 
-        let settingsApplied = false;
-        if (safeSettings && Object.keys(safeSettings).length > 0 && updateSettings) {
-          assertGuestImportStillValid();
-          try {
-            await updateSettings(safeSettings);
-            settingsApplied = true;
-          } catch (settingsErr) {
-            const reason =
-              settingsErr instanceof Error ? settingsErr.message : 'unknown error';
-            throw new Error(
-              `Data merged (${mergeOutcome.sessionsAdded} sessions, ${mergeOutcome.tagsAdded} tags, ${mergeOutcome.coffeeAdded} coffee cups), but settings could not be updated: ${reason}`
-            );
-          }
-        }
-
-        return {
-          ...mergeOutcome,
-          settingsApplied,
-        };
+        const settingsApplied = await applyOptionalSettings(mergeOutcome, assertGuestValid);
+        return { ...mergeOutcome, settingsApplied };
       } finally {
         isImportingRef.current = false;
       }
@@ -466,7 +390,6 @@ export function useBackupAndMigration({
     [
       isCloudMode,
       convexMutations,
-      syncBackupToConvexChunked,
       updateSettings,
       setTags,
       setSessions,
@@ -478,8 +401,8 @@ export function useBackupAndMigration({
   const resetAllData = useCallback(
     async (scope: 'sessions-only' | 'factory-reset'): Promise<void> => {
       if (
-        isCloudWriteBlockedRef.current ||
-        (!isCloudMode && isExpectingCloudSessionRef.current)
+        liveStateRef.current.isCloudWriteBlocked ||
+        (!isCloudMode && liveStateRef.current.isExpectingCloudSession)
       ) {
         throw new Error('Cloud session is still syncing. Please try again in a moment.');
       }

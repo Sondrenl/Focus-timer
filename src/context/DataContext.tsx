@@ -66,7 +66,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setResetEvent((prev) => ({ id: (prev?.id ?? 0) + 1, scope }));
   }, []);
 
-  const { syncBackupToConvexChunked, isSyncGateActive } = useCloudMigration({
+  const { isSyncGateActive } = useCloudMigration({
     isAuthenticated,
     convexSync,
     setActiveTagId: (id) => setActiveTagIdRef.current?.(id),
@@ -136,7 +136,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     resetProfileToDefaults,
     resetSettingsToDefaults,
     convexSync,
-    syncBackupToConvexChunked,
     tags,
     setTags,
     activeTagId,

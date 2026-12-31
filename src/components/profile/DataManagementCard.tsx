@@ -3,11 +3,11 @@ import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Download, Upload, Check, AlertTriangle, RefreshCw } from 'lucide-react';
-import { BackupData } from '../../types/user';
+import type { BackupData } from '../../types/user';
 import { toDateKey } from '../../utils/dates';
 import {
-  ImportBackupOptions,
-  ImportBackupResult,
+  type ImportBackupOptions,
+  type ImportBackupResult,
   validateBackupStructure,
   parseAndValidateBackupEntities,
   sanitizeBackupSettings,
@@ -15,19 +15,15 @@ import {
 
 const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
 
-interface PendingImportPreview {
+interface PendingImport {
   backup: BackupData;
-  sessionsCount: number;
-  tagsCount: number;
-  coffeeCount: number;
-  skippedCount: number;
-  cappedCoffeeCount: number;
+  sessions: number;
+  tags: number;
+  coffee: number;
+  skipped: number;
+  cappedCoffee: number;
   hasSettings: boolean;
-  exportedDateLabel: string | null;
-}
-
-function pluralize(count: number, singular: string, plural: string): string {
-  return `${count} ${count === 1 ? singular : plural}`;
+  exportedDate: string | null;
 }
 
 interface DataManagementCardProps {
@@ -51,45 +47,26 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
   onErrorMessage,
   isDisabled = false,
   isOfflineUnavailable = false,
-  isImportOfflineUnavailable = false,
+  isImportOfflineUnavailable = isOfflineUnavailable,
 }) => {
   const [exportedSuccess, setExportedSuccess] = useState(false);
-  const [pendingImport, setPendingImport] = useState<PendingImportPreview | null>(null);
+  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
   const [overwriteSettings, setOverwriteSettings] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    isMountedRef.current = true;
     return () => {
-      isMountedRef.current = false;
-      if (exportTimeoutRef.current !== null) {
-        clearTimeout(exportTimeoutRef.current);
-      }
-      if (statusTimeoutRef.current !== null) {
-        clearTimeout(statusTimeoutRef.current);
-      }
+      if (exportTimeoutRef.current !== null) clearTimeout(exportTimeoutRef.current);
+      if (statusTimeoutRef.current !== null) clearTimeout(statusTimeoutRef.current);
     };
   }, []);
 
   const isExportDisabled = isDisabled || isOfflineUnavailable || isImporting;
   const isImportDisabled = isDisabled || isImportOfflineUnavailable || isImporting;
-
-  const scheduleClearStatus = () => {
-    if (statusTimeoutRef.current !== null) {
-      clearTimeout(statusTimeoutRef.current);
-    }
-    statusTimeoutRef.current = setTimeout(() => {
-      statusTimeoutRef.current = null;
-      if (isMountedRef.current) {
-        onStatusMessage(null);
-      }
-    }, 5000);
-  };
 
   const closeImportModal = () => {
     if (isImporting) return;
@@ -99,29 +76,21 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
 
   const handleExportData = () => {
     if (isExportDisabled) return;
-    const backup = exportBackup();
-    const jsonStr = JSON.stringify(backup, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(exportBackup(), null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const dateStr = toDateKey(new Date());
-
     const a = document.createElement('a');
     a.href = url;
-    a.download = `focus-timer-backup-${dateStr}.json`;
+    a.download = `focus-timer-backup-${toDateKey(new Date())}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
     setExportedSuccess(true);
-    if (exportTimeoutRef.current !== null) {
-      clearTimeout(exportTimeoutRef.current);
-    }
+    if (exportTimeoutRef.current !== null) clearTimeout(exportTimeoutRef.current);
     exportTimeoutRef.current = setTimeout(() => {
       exportTimeoutRef.current = null;
-      if (isMountedRef.current) {
-        setExportedSuccess(false);
-      }
+      setExportedSuccess(false);
     }, 2500);
   };
 
@@ -141,43 +110,30 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const text = typeof reader.result === 'string' ? reader.result : '';
-        const parsedRaw: unknown = JSON.parse(text);
-        const validated = validateBackupStructure(parsedRaw);
-        const sanitized = parseAndValidateBackupEntities(validated);
-        const sanitizedSettings = sanitizeBackupSettings(validated.settings);
-        const exportedMs = Date.parse(validated.exportedAt);
+        const parsed: unknown = JSON.parse(typeof reader.result === 'string' ? reader.result : '');
+        const backup = validateBackupStructure(parsed);
+        const sanitized = parseAndValidateBackupEntities(backup);
+        const exportedMs = Date.parse(backup.exportedAt);
 
-        if (!isMountedRef.current) return;
         setOverwriteSettings(false);
         setPendingImport({
-          backup: validated,
-          sessionsCount: sanitized.validSessions.length,
-          tagsCount: sanitized.validTags.length,
-          coffeeCount: sanitized.validCoffee.length,
-          skippedCount:
-            sanitized.skippedInvalidTags +
-            sanitized.skippedInvalidSessions +
-            sanitized.skippedInvalidCoffee,
-          cappedCoffeeCount: sanitized.cappedCoffeeCups,
-          hasSettings: sanitizedSettings !== null,
-          exportedDateLabel: Number.isNaN(exportedMs)
-            ? null
-            : new Date(exportedMs).toLocaleDateString(),
+          backup,
+          sessions: sanitized.validSessions.length,
+          tags: sanitized.validTags.length,
+          coffee: sanitized.validCoffee.length,
+          skipped: sanitized.skippedInvalidCount,
+          cappedCoffee: sanitized.cappedCoffeeCups,
+          hasSettings: sanitizeBackupSettings(backup.settings) !== null,
+          exportedDate: Number.isNaN(exportedMs) ? null : new Date(exportedMs).toLocaleDateString(),
         });
       } catch (err: unknown) {
-        if (!isMountedRef.current) return;
-        const msg =
-          err instanceof Error ? err.message : 'Failed to read backup file.';
-        onErrorMessage(msg);
+        onErrorMessage(err instanceof Error ? err.message : 'Failed to read backup file.');
       } finally {
         if (fileInputRef.current) fileInputRef.current.value = '';
       }
     };
     reader.onerror = () => {
-      if (isMountedRef.current) {
-        onErrorMessage('Failed to read backup file.');
-      }
+      onErrorMessage('Failed to read backup file.');
       if (fileInputRef.current) fileInputRef.current.value = '';
     };
     reader.readAsText(file);
@@ -186,39 +142,33 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
   const handleConfirmImport = async () => {
     if (!pendingImport || isImportDisabled) return;
 
-    const backupToImport = pendingImport.backup;
-    const shouldOverwriteSettings = pendingImport.hasSettings && overwriteSettings;
+    const { backup, hasSettings } = pendingImport;
     setIsImporting(true);
     onErrorMessage(null);
     onStatusMessage(null);
 
     try {
-      const result = await importBackup(backupToImport, {
-        overwriteSettings: shouldOverwriteSettings,
+      const result = await importBackup(backup, {
+        overwriteSettings: hasSettings && overwriteSettings,
       });
-      if (!isMountedRef.current) return;
       setPendingImport(null);
       setOverwriteSettings(false);
 
-      const parts = [
-        pluralize(result.sessionsAdded, 'session', 'sessions'),
-        pluralize(result.tagsAdded, 'tag', 'tags'),
-        pluralize(result.coffeeAdded, 'coffee cup', 'coffee cups'),
-      ];
       const suffix = result.settingsApplied ? ' and updated settings' : '';
-      onStatusMessage(`Import complete! Added ${parts.join(', ')}${suffix}.`);
-      scheduleClearStatus();
+      onStatusMessage(
+        `Import complete! Added ${result.sessionsAdded} sessions, ${result.tagsAdded} tags, ${result.coffeeAdded} coffee cups${suffix}.`
+      );
+      if (statusTimeoutRef.current !== null) clearTimeout(statusTimeoutRef.current);
+      statusTimeoutRef.current = setTimeout(() => {
+        statusTimeoutRef.current = null;
+        onStatusMessage(null);
+      }, 5000);
     } catch (err: unknown) {
-      if (!isMountedRef.current) return;
       setPendingImport(null);
       setOverwriteSettings(false);
-      const msg =
-        err instanceof Error ? err.message : 'An error occurred during import.';
-      onErrorMessage(msg);
+      onErrorMessage(err instanceof Error ? err.message : 'An error occurred during import.');
     } finally {
-      if (isMountedRef.current) {
-        setIsImporting(false);
-      }
+      setIsImporting(false);
     }
   };
 
@@ -324,26 +274,22 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
         {pendingImport && (
           <div className="flex flex-col gap-4">
             <div className="p-3 rounded-2xl bg-md-surface-container text-xs text-md-on-surface-variant flex flex-col gap-1.5">
-              <p className="font-semibold text-md-on-surface">
-                Merge with existing data
-              </p>
+              <p className="font-semibold text-md-on-surface">Merge with existing data</p>
               <p className="leading-relaxed">
                 Existing sessions, tags, coffee cups, profile, and avatar are preserved. Duplicates are skipped automatically.
               </p>
               <div className="pt-1 border-t border-md-outline-variant/20 flex flex-col gap-1 tabular-nums">
-                <span>• Sessions: {pendingImport.sessionsCount}</span>
-                <span>• Tags: {pendingImport.tagsCount}</span>
-                <span>• Coffee cups: {pendingImport.coffeeCount}</span>
-                {pendingImport.exportedDateLabel && (
-                  <span>• Exported: {pendingImport.exportedDateLabel}</span>
-                )}
+                <span>• Sessions: {pendingImport.sessions}</span>
+                <span>• Tags: {pendingImport.tags}</span>
+                <span>• Coffee cups: {pendingImport.coffee}</span>
+                {pendingImport.exportedDate && <span>• Exported: {pendingImport.exportedDate}</span>}
               </div>
-              {(pendingImport.skippedCount > 0 || pendingImport.cappedCoffeeCount > 0) && (
+              {(pendingImport.skipped > 0 || pendingImport.cappedCoffee > 0) && (
                 <p className="pt-1 text-[11px] text-amber-800">
-                  {pendingImport.skippedCount > 0 &&
-                    `${pluralize(pendingImport.skippedCount, 'invalid or future entry', 'invalid or future entries')} will be skipped. `}
-                  {pendingImport.cappedCoffeeCount > 0 &&
-                    `${pluralize(pendingImport.cappedCoffeeCount, 'coffee cup', 'coffee cups')} exceed the 50/day limit and will be skipped.`}
+                  {pendingImport.skipped > 0 &&
+                    `${pendingImport.skipped} invalid or future entries will be skipped. `}
+                  {pendingImport.cappedCoffee > 0 &&
+                    `${pendingImport.cappedCoffee} coffee cups exceed the 50/day limit and will be skipped.`}
                 </p>
               )}
             </div>
@@ -358,9 +304,7 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
                   className="mt-0.5 accent-amber-600 shrink-0"
                 />
                 <div className="flex flex-col gap-0.5">
-                  <span className="font-bold">
-                    Overwrite current timer and audio settings
-                  </span>
+                  <span className="font-bold">Overwrite current timer and audio settings</span>
                   <span className="text-[11px] text-amber-900/90 leading-relaxed">
                     Enabling this replaces your current timer durations, auto-start, and audio preferences. Your profile, avatar, and notification permissions remain unchanged.
                   </span>
@@ -369,20 +313,10 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
             )}
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-md-outline-variant/20">
-              <Button
-                variant="text"
-                size="sm"
-                disabled={isImporting}
-                onClick={closeImportModal}
-              >
+              <Button variant="text" size="sm" disabled={isImporting} onClick={closeImportModal}>
                 Cancel
               </Button>
-              <Button
-                variant="filled"
-                size="sm"
-                disabled={isImportDisabled}
-                onClick={handleConfirmImport}
-              >
+              <Button variant="filled" size="sm" disabled={isImportDisabled} onClick={handleConfirmImport}>
                 {isImporting
                   ? 'Importing...'
                   : pendingImport.hasSettings && overwriteSettings

@@ -446,16 +446,9 @@ export class TelemetryRepository extends QueuedRepository {
   }
 }
 
-export interface GuestImportSnapshot {
-  tags: Tag[];
-  sessions: CompletedSession[];
-  coffeeCups: CoffeeCup[];
-}
-
 /**
  * Executes a guest-mode backup import atomically under exclusive locks across
- * tags -> sessions -> coffee repositories. Writes largest payloads first with
- * throwOnQuotaError enabled and rolls back any already-written key on failure.
+ * tags -> sessions -> coffee repositories, rolling back prior writes on failure.
  */
 export async function runAtomicGuestImport<T>(
   repos: {
@@ -463,9 +456,27 @@ export async function runAtomicGuestImport<T>(
     sessionRepository: SessionRepository;
     coffeeRepository: CoffeeRepository;
   },
-  computeMerge: (current: GuestImportSnapshot) => GuestImportSnapshot & { result: T },
-  onCommitted?: (committed: GuestImportSnapshot) => void
-): Promise<GuestImportSnapshot & { result: T }> {
+  computeMerge: (current: {
+    tags: Tag[];
+    sessions: CompletedSession[];
+    coffeeCups: CoffeeCup[];
+  }) => {
+    tags: Tag[];
+    sessions: CompletedSession[];
+    coffeeCups: CoffeeCup[];
+    result: T;
+  },
+  onCommitted?: (committed: {
+    tags: Tag[];
+    sessions: CompletedSession[];
+    coffeeCups: CoffeeCup[];
+  }) => void
+): Promise<{
+  tags: Tag[];
+  sessions: CompletedSession[];
+  coffeeCups: CoffeeCup[];
+  result: T;
+}> {
   const { tagRepository: tagRepo, sessionRepository: sessionRepo, coffeeRepository: coffeeRepo } = repos;
 
   return tagRepo.runExclusive(() =>
@@ -483,35 +494,17 @@ export async function runAtomicGuestImport<T>(
           coffeeCups: prevCoffee,
         });
 
-        let wroteSessions = false;
-        let wroteCoffee = false;
-        let wroteTags = false;
-
+        const rollbacks: Array<() => void> = [];
         try {
           sessionRepo.writeAllDirect(next.sessions, { throwOnQuotaError: true });
-          wroteSessions = true;
+          rollbacks.push(() => sessionRepo.writeAllDirect(prevSessions, { throwOnQuotaError: false }));
           coffeeRepo.writeAllDirect(next.coffeeCups, { throwOnQuotaError: true });
-          wroteCoffee = true;
+          rollbacks.push(() => coffeeRepo.writeAllDirect(prevCoffee, { throwOnQuotaError: false }));
           tagRepo.writeAllDirect(next.tags, { throwOnQuotaError: true });
-          wroteTags = true;
         } catch (err) {
-          if (wroteTags) {
+          for (const rollback of rollbacks.reverse()) {
             try {
-              tagRepo.writeAllDirect(prevTags, { throwOnQuotaError: false });
-            } catch {
-              // Best-effort rollback
-            }
-          }
-          if (wroteCoffee) {
-            try {
-              coffeeRepo.writeAllDirect(prevCoffee, { throwOnQuotaError: false });
-            } catch {
-              // Best-effort rollback
-            }
-          }
-          if (wroteSessions) {
-            try {
-              sessionRepo.writeAllDirect(prevSessions, { throwOnQuotaError: false });
+              rollback();
             } catch {
               // Best-effort rollback
             }
@@ -519,13 +512,7 @@ export async function runAtomicGuestImport<T>(
           throw err;
         }
 
-        const committed: GuestImportSnapshot = {
-          tags: next.tags,
-          sessions: next.sessions,
-          coffeeCups: next.coffeeCups,
-        };
-        onCommitted?.(committed);
-
+        onCommitted?.({ tags: next.tags, sessions: next.sessions, coffeeCups: next.coffeeCups });
         return next;
       })
     )

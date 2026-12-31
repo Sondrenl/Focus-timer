@@ -18,7 +18,6 @@ import {
 
 const MERGE_DEDUP_SCAN_LIMIT = 4000;
 const MAX_SESSION_DEDUP_BATCHES = 3;
-const DIRECT_COFFEE_DATE_QUERY_LIMIT = 32;
 
 function sanitizeOptionalIso(
   raw: string | undefined,
@@ -289,59 +288,34 @@ export const importBackup = mutation({
 
     let coffeeAdded = 0;
     if (cleanIncomingCups.length > 0) {
-      const distinctDates = new Set(cleanIncomingCups.map((c) => c.date));
+      const sortedDates = Array.from(new Set(cleanIncomingCups.map((c) => c.date))).sort();
+      const maxDate = sortedDates[sortedDates.length - 1];
       const existingCupKeys = new Set<string>();
       const cupCountByDate = new Map<string, number>();
+      const seenCupIds = new Set<string>();
 
-      const indexExistingCup = (cup: { date: string; createdAt: string }) => {
-        existingCupKeys.add(`${cup.date}-${cup.createdAt}`);
-        cupCountByDate.set(cup.date, (cupCountByDate.get(cup.date) ?? 0) + 1);
-      };
-
-      if (distinctDates.size <= DIRECT_COFFEE_DATE_QUERY_LIMIT) {
-        for (const date of distinctDates) {
-          const cupsForDate = await ctx.db
-            .query("coffee_cups")
-            .withIndex("by_user_date", (q) => q.eq("userId", user._id).eq("date", date))
-            .take(MAX_COFFEE_CUPS_PER_DAY);
-          for (const cup of cupsForDate) {
-            indexExistingCup(cup);
-          }
-        }
-      } else {
-        const sortedDates = Array.from(distinctDates).sort();
-        const minDate = sortedDates[0];
-        const maxDate = sortedDates[sortedDates.length - 1];
-
-        const existingCups = await ctx.db
+      let cursorDate = sortedDates[0];
+      for (let batchIdx = 0; batchIdx < MAX_SESSION_DEDUP_BATCHES; batchIdx++) {
+        const batch = await ctx.db
           .query("coffee_cups")
           .withIndex("by_user_date", (q) =>
-            q.eq("userId", user._id).gte("date", minDate).lte("date", maxDate)
+            q.eq("userId", user._id).gte("date", cursorDate).lte("date", maxDate)
           )
           .take(MERGE_DEDUP_SCAN_LIMIT);
 
-        if (existingCups.length < MERGE_DEDUP_SCAN_LIMIT) {
-          for (const cup of existingCups) {
-            indexExistingCup(cup);
-          }
-        } else {
-          const boundaryDate = existingCups[existingCups.length - 1].date;
-          for (const cup of existingCups) {
-            if (cup.date < boundaryDate) {
-              indexExistingCup(cup);
-            }
-          }
-          for (const date of sortedDates) {
-            if (date < boundaryDate) continue;
-            const cupsForDate = await ctx.db
-              .query("coffee_cups")
-              .withIndex("by_user_date", (q) => q.eq("userId", user._id).eq("date", date))
-              .take(MAX_COFFEE_CUPS_PER_DAY);
-            for (const cup of cupsForDate) {
-              indexExistingCup(cup);
-            }
-          }
+        let newlySeen = 0;
+        for (const cup of batch) {
+          if (seenCupIds.has(cup._id)) continue;
+          seenCupIds.add(cup._id);
+          newlySeen += 1;
+          existingCupKeys.add(`${cup.date}-${cup.createdAt}`);
+          cupCountByDate.set(cup.date, (cupCountByDate.get(cup.date) ?? 0) + 1);
         }
+
+        if (batch.length < MERGE_DEDUP_SCAN_LIMIT || newlySeen === 0) break;
+        const lastDate = batch[batch.length - 1].date;
+        if (lastDate >= maxDate) break;
+        cursorDate = lastDate;
       }
 
       for (const cup of cleanIncomingCups) {

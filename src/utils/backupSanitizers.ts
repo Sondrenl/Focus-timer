@@ -1,9 +1,9 @@
-import { Tag } from '../types/tag';
-import { CompletedSession } from '../types/session';
-import { SessionType } from '../types/timer';
-import { BackupData, UserProfile } from '../types/user';
-import { CoffeeCup } from '../types/coffee';
-import { UserSettings } from '../types/settings';
+import type { Tag } from '../types/tag';
+import type { CompletedSession } from '../types/session';
+import type { SessionType } from '../types/timer';
+import type { BackupData, UserProfile } from '../types/user';
+import type { CoffeeCup } from '../types/coffee';
+import type { UserSettings } from '../types/settings';
 import { sanitizeHexColor } from './colors';
 import {
   MIN_DURATION_MINUTES,
@@ -40,17 +40,6 @@ export interface ImportBackupResult {
   settingsApplied: boolean;
 }
 
-export interface ParsedBackupEntities {
-  validTags: Tag[];
-  validSessions: CompletedSession[];
-  validCoffee: CoffeeCup[];
-  skippedInvalidTags: number;
-  skippedInvalidSessions: number;
-  skippedInvalidCoffee: number;
-  cappedCoffeeCups: number;
-  normalizeRawTagRef: (tagRef: unknown) => string | null;
-}
-
 export function sanitizeProfileForExport(
   profile: UserProfile | null | undefined
 ): BackupData['profile'] {
@@ -72,18 +61,40 @@ export function mintUniqueRecordId(
       ? () => globalThis.crypto.randomUUID()
       : null;
 
-  let candidate = randomUuid
-    ? `${prefix}-${randomUuid()}`
-    : `${prefix}-${Date.now()}-${(++counter.value).toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-
-  while (usedIds.has(candidate)) {
+  let candidate: string;
+  do {
     candidate = randomUuid
       ? `${prefix}-${randomUuid()}`
       : `${prefix}-${Date.now()}-${(++counter.value).toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  }
+  } while (usedIds.has(candidate));
 
   usedIds.add(candidate);
   return candidate;
+}
+
+function pickUniqueId(
+  raw: unknown,
+  prefix: 'session' | 'cup' | 'tag',
+  usedIds: Set<string>,
+  counter: { value: number },
+  isValid: (id: string) => boolean
+): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (trimmed.length > 0 && isValid(trimmed) && !usedIds.has(trimmed)) {
+    usedIds.add(trimmed);
+    return trimmed;
+  }
+  return mintUniqueRecordId(prefix, usedIds, counter);
+}
+
+function clampNumber(
+  raw: unknown,
+  min: number,
+  max: number,
+  transform: (n: number) => number = (n) => n
+): number | undefined {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+  return Math.max(min, Math.min(max, transform(raw)));
 }
 
 export function validateBackupStructure(raw: unknown): BackupData {
@@ -91,22 +102,16 @@ export function validateBackupStructure(raw: unknown): BackupData {
     throw new Error('Invalid backup file format.');
   }
   const obj = raw as Record<string, unknown>;
+  const hasArrayField = (k: string) => obj[k] === undefined || Array.isArray(obj[k]);
+  const hasSettings =
+    typeof obj.settings === 'object' && obj.settings !== null && !Array.isArray(obj.settings);
 
-  const hasTags = obj.tags !== undefined;
-  const hasSessions = obj.sessions !== undefined;
-  const hasCoffee = obj.coffeeCups !== undefined;
-  const hasSettings = obj.settings !== undefined && typeof obj.settings === 'object' && obj.settings !== null && !Array.isArray(obj.settings);
-
-  if (!hasTags && !hasSessions && !hasCoffee && !hasSettings) {
-    throw new Error('Invalid backup file format.');
-  }
-  if (hasTags && !Array.isArray(obj.tags)) {
-    throw new Error('Invalid backup file format.');
-  }
-  if (hasSessions && !Array.isArray(obj.sessions)) {
-    throw new Error('Invalid backup file format.');
-  }
-  if (hasCoffee && !Array.isArray(obj.coffeeCups)) {
+  if (
+    !hasArrayField('tags') ||
+    !hasArrayField('sessions') ||
+    !hasArrayField('coffeeCups') ||
+    (obj.tags === undefined && obj.sessions === undefined && obj.coffeeCups === undefined && !hasSettings)
+  ) {
     throw new Error('Invalid backup file format.');
   }
 
@@ -124,18 +129,18 @@ export function validateBackupStructure(raw: unknown): BackupData {
     throw new Error('Backup contains too many coffee cups (maximum 10,000 allowed).');
   }
 
-  const version = typeof obj.version === 'string' && obj.version.trim().length > 0
-    ? obj.version.trim().slice(0, 32)
-    : '3.1.0';
-  const exportedAt =
-    typeof obj.exportedAt === 'string' && obj.exportedAt.length <= 64 && !Number.isNaN(Date.parse(obj.exportedAt))
-      ? obj.exportedAt
-      : new Date().toISOString();
-
   return {
-    version,
-    exportedAt,
-    ...(obj.profile && typeof obj.profile === 'object' && !Array.isArray(obj.profile)
+    version:
+      typeof obj.version === 'string' && obj.version.trim().length > 0
+        ? obj.version.trim().slice(0, 32)
+        : '3.1.0',
+    exportedAt:
+      typeof obj.exportedAt === 'string' &&
+      obj.exportedAt.length <= 64 &&
+      !Number.isNaN(Date.parse(obj.exportedAt))
+        ? obj.exportedAt
+        : new Date().toISOString(),
+    ...(typeof obj.profile === 'object' && obj.profile !== null && !Array.isArray(obj.profile)
       ? { profile: obj.profile as BackupData['profile'] }
       : {}),
     ...(hasSettings ? { settings: obj.settings as Partial<UserSettings> } : {}),
@@ -145,40 +150,28 @@ export function validateBackupStructure(raw: unknown): BackupData {
   };
 }
 
-export function parseAndValidateBackupEntities(
-  data: BackupData,
-  nowMs = Date.now()
-): ParsedBackupEntities {
+export function parseAndValidateBackupEntities(data: BackupData, nowMs = Date.now()) {
   const nowIso = new Date(nowMs).toISOString();
   const idCounter = { value: 0 };
+  let skippedInvalidCount = 0;
+  let cappedCoffeeCups = 0;
 
   const rawImportTagIdMap = new Map<string, string>();
   const usedTagIds = new Set<string>();
-  const rawTags = Array.isArray(data.tags) ? data.tags : [];
-  let skippedInvalidTags = 0;
-
   const validTags: Tag[] = [];
-  for (const rawTag of rawTags) {
+
+  for (const rawTag of Array.isArray(data.tags) ? data.tags : []) {
     const t = rawTag as Partial<Tag> | null | undefined;
     if (!t || typeof t.name !== 'string' || t.name.trim().length === 0) {
-      skippedInvalidTags += 1;
+      skippedInvalidCount += 1;
       continue;
     }
 
-    const rawId = typeof t.id === 'string' ? t.id.trim() : '';
-    let safeId: string;
-    if (rawId.length > 0 && TAG_ID_REGEX.test(rawId) && !usedTagIds.has(rawId)) {
-      safeId = rawId;
-      usedTagIds.add(safeId);
-    } else {
-      safeId = mintUniqueRecordId('tag', usedTagIds, idCounter);
-    }
-
-    if (rawId.length > 0 && !rawImportTagIdMap.has(rawId)) {
-      rawImportTagIdMap.set(rawId, safeId);
-    }
-    if (typeof t.id === 'string' && t.id.length > 0 && !rawImportTagIdMap.has(t.id)) {
-      rawImportTagIdMap.set(t.id, safeId);
+    const safeId = pickUniqueId(t.id, 'tag', usedTagIds, idCounter, (id) => TAG_ID_REGEX.test(id));
+    if (typeof t.id === 'string' && t.id.length > 0) {
+      if (!rawImportTagIdMap.has(t.id)) rawImportTagIdMap.set(t.id, safeId);
+      const trimmed = t.id.trim();
+      if (trimmed.length > 0 && !rawImportTagIdMap.has(trimmed)) rawImportTagIdMap.set(trimmed, safeId);
     }
 
     const createdAtMs = parseValidBoundedTimestampMs(t.createdAt, nowMs);
@@ -196,39 +189,30 @@ export function parseAndValidateBackupEntities(
     });
   }
 
-  const normalizeRawTagRef = (tagRef: unknown): string | null => {
+  const normalizeTagRef = (tagRef: unknown): string | null => {
     if (typeof tagRef !== 'string') return null;
     const trimmed = tagRef.trim();
-    if (!trimmed) return null;
-    return rawImportTagIdMap.get(tagRef) ?? rawImportTagIdMap.get(trimmed) ?? trimmed;
+    return trimmed ? rawImportTagIdMap.get(tagRef) ?? rawImportTagIdMap.get(trimmed) ?? trimmed : null;
   };
 
-  const rawSessions = Array.isArray(data.sessions) ? data.sessions : [];
   const usedSessionIds = new Set<string>();
   const sessionDeduper = createSessionDeduplicator();
-  let skippedInvalidSessions = 0;
-
   const validSessions: CompletedSession[] = [];
-  for (const rawSession of rawSessions) {
-    const s = rawSession as Partial<CompletedSession> | null | undefined;
-    if (!s || !VALID_SESSION_TYPES.has(s.sessionType as SessionType)) {
-      skippedInvalidSessions += 1;
-      continue;
-    }
 
-    const durationSeconds = Number(s.durationSeconds);
+  for (const rawSession of Array.isArray(data.sessions) ? data.sessions : []) {
+    const s = rawSession as Partial<CompletedSession> | null | undefined;
+    const durationSeconds = Number(s?.durationSeconds);
+    const completedAtMs = s ? parseValidBoundedTimestampMs(s.completedAt, nowMs) : null;
+
     if (
+      !s ||
+      !VALID_SESSION_TYPES.has(s.sessionType as SessionType) ||
       !Number.isFinite(durationSeconds) ||
       durationSeconds <= 0 ||
-      durationSeconds > MAX_SESSION_DURATION_SECONDS
+      durationSeconds > MAX_SESSION_DURATION_SECONDS ||
+      completedAtMs === null
     ) {
-      skippedInvalidSessions += 1;
-      continue;
-    }
-
-    const completedAtMs = parseValidBoundedTimestampMs(s.completedAt, nowMs);
-    if (completedAtMs === null) {
-      skippedInvalidSessions += 1;
+      skippedInvalidCount += 1;
       continue;
     }
 
@@ -238,73 +222,48 @@ export function parseAndValidateBackupEntities(
         ? s.timerRunId.trim().slice(0, MAX_RECORD_ID_LENGTH)
         : undefined;
 
-    if (
-      !sessionDeduper.tryAccept({
-        sessionType: s.sessionType as SessionType,
-        completedAt,
-        completedAtMs,
-        timerRunId,
-      })
-    ) {
+    if (!sessionDeduper.tryAccept({ sessionType: s.sessionType as SessionType, completedAt, completedAtMs, timerRunId })) {
       continue;
     }
 
-    const rawId = typeof s.id === 'string' ? s.id.trim() : '';
-    let safeId: string;
-    if (rawId.length > 0 && rawId.length <= MAX_RECORD_ID_LENGTH && !usedSessionIds.has(rawId)) {
-      safeId = rawId;
-      usedSessionIds.add(safeId);
-    } else {
-      safeId = mintUniqueRecordId('session', usedSessionIds, idCounter);
-    }
-
     validSessions.push({
-      id: safeId,
-      tagId: normalizeRawTagRef(s.tagId),
+      id: pickUniqueId(s.id, 'session', usedSessionIds, idCounter, (id) => id.length <= MAX_RECORD_ID_LENGTH),
+      tagId: normalizeTagRef(s.tagId),
       sessionType: s.sessionType as SessionType,
       durationSeconds,
       completedAt,
       ...(timerRunId ? { timerRunId } : {}),
     });
   }
-
-  validSessions.sort(
-    (a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)
-  );
+  validSessions.sort((a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt));
 
   const rawCoffee = Array.isArray(data.coffeeCups) ? data.coffeeCups : [];
   const usedCupIds = new Set<string>();
   const seenCupKeys = new Set<string>();
   const cupCountByDate = new Map<string, number>();
-  let skippedInvalidCoffee = 0;
-  let cappedCoffeeCups = 0;
-
   const validCoffee: CoffeeCup[] = [];
+
   for (let idx = 0; idx < rawCoffee.length; idx++) {
     const c = rawCoffee[idx] as Partial<CoffeeCup> | null | undefined;
     if (!c || typeof c.date !== 'string' || !isCalendarDateWithinBounds(c.date, nowMs)) {
-      skippedInvalidCoffee += 1;
+      skippedInvalidCount += 1;
       continue;
     }
 
-    const hasExplicitCreatedAt =
-      typeof c.createdAt === 'string' && c.createdAt.trim().length > 0;
     let createdAt: string;
-    if (hasExplicitCreatedAt) {
-      const createdAtMs = parseValidBoundedTimestampMs(c.createdAt, nowMs);
-      if (createdAtMs === null) {
-        skippedInvalidCoffee += 1;
+    if (typeof c.createdAt === 'string' && c.createdAt.trim().length > 0) {
+      const ms = parseValidBoundedTimestampMs(c.createdAt, nowMs);
+      if (ms === null) {
+        skippedInvalidCount += 1;
         continue;
       }
-      createdAt = new Date(createdAtMs).toISOString();
+      createdAt = new Date(ms).toISOString();
     } else {
       createdAt = synthesizeFallbackCupCreatedAt(c.date, idx, rawCoffee.length, nowMs);
     }
 
     const key = `${c.date}-${createdAt}`;
-    if (seenCupKeys.has(key)) {
-      continue;
-    }
+    if (seenCupKeys.has(key)) continue;
 
     const dayCount = cupCountByDate.get(c.date) ?? 0;
     if (dayCount >= MAX_COFFEE_CUPS_PER_DAY) {
@@ -314,40 +273,16 @@ export function parseAndValidateBackupEntities(
 
     seenCupKeys.add(key);
     cupCountByDate.set(c.date, dayCount + 1);
-
-    const rawId = typeof c.id === 'string' ? c.id.trim() : '';
-    let safeId: string;
-    if (rawId.length > 0 && rawId.length <= MAX_RECORD_ID_LENGTH && !usedCupIds.has(rawId)) {
-      safeId = rawId;
-      usedCupIds.add(safeId);
-    } else {
-      safeId = mintUniqueRecordId('cup', usedCupIds, idCounter);
-    }
-
     validCoffee.push({
-      id: safeId,
+      id: pickUniqueId(c.id, 'cup', usedCupIds, idCounter, (id) => id.length <= MAX_RECORD_ID_LENGTH),
       date: c.date,
-      tagId: normalizeRawTagRef(c.tagId),
+      tagId: normalizeTagRef(c.tagId),
       createdAt,
     });
   }
+  validCoffee.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
 
-  validCoffee.sort((a, b) => {
-    const dateCmp = a.date.localeCompare(b.date);
-    if (dateCmp !== 0) return dateCmp;
-    return a.createdAt.localeCompare(b.createdAt);
-  });
-
-  return {
-    validTags,
-    validSessions,
-    validCoffee,
-    skippedInvalidTags,
-    skippedInvalidSessions,
-    skippedInvalidCoffee,
-    cappedCoffeeCups,
-    normalizeRawTagRef,
-  };
+  return { validTags, validSessions, validCoffee, skippedInvalidCount, cappedCoffeeCups };
 }
 
 /**
@@ -359,47 +294,24 @@ export function sanitizeBackupSettings(rawSettings: unknown): Partial<UserSettin
     return null;
   }
   const raw = rawSettings as Record<string, unknown>;
-  const safeSettings: Partial<UserSettings> = {};
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const safe: Partial<UserSettings> = {};
 
-  if (typeof raw.workDurationMinutes === 'number' && Number.isFinite(raw.workDurationMinutes)) {
-    safeSettings.workDurationMinutes = Math.max(
-      MIN_DURATION_MINUTES,
-      Math.min(MAX_WORK_DURATION_MINUTES, Math.round(raw.workDurationMinutes * 100) / 100)
-    );
-  }
-  if (
-    typeof raw.shortBreakDurationMinutes === 'number' &&
-    Number.isFinite(raw.shortBreakDurationMinutes)
-  ) {
-    safeSettings.shortBreakDurationMinutes = Math.max(
-      MIN_DURATION_MINUTES,
-      Math.min(MAX_SHORT_BREAK_MINUTES, Math.round(raw.shortBreakDurationMinutes * 100) / 100)
-    );
-  }
-  if (
-    typeof raw.longBreakDurationMinutes === 'number' &&
-    Number.isFinite(raw.longBreakDurationMinutes)
-  ) {
-    safeSettings.longBreakDurationMinutes = Math.max(
-      MIN_DURATION_MINUTES,
-      Math.min(MAX_LONG_BREAK_MINUTES, Math.round(raw.longBreakDurationMinutes * 100) / 100)
-    );
-  }
-  if (typeof raw.longBreakInterval === 'number' && Number.isFinite(raw.longBreakInterval)) {
-    safeSettings.longBreakInterval = Math.max(
-      1,
-      Math.min(MAX_LONG_BREAK_INTERVAL, Math.floor(raw.longBreakInterval))
-    );
-  }
-  if (typeof raw.soundVolume === 'number' && Number.isFinite(raw.soundVolume)) {
-    safeSettings.soundVolume = Math.max(0, Math.min(1, raw.soundVolume));
-  }
-  if (typeof raw.soundEnabled === 'boolean') safeSettings.soundEnabled = raw.soundEnabled;
-  if (typeof raw.autoStartBreaks === 'boolean') safeSettings.autoStartBreaks = raw.autoStartBreaks;
-  if (typeof raw.autoStartPomodoros === 'boolean') {
-    safeSettings.autoStartPomodoros = raw.autoStartPomodoros;
-  }
-  if (typeof raw.keepAwake === 'boolean') safeSettings.keepAwake = raw.keepAwake;
+  const work = clampNumber(raw.workDurationMinutes, MIN_DURATION_MINUTES, MAX_WORK_DURATION_MINUTES, round2);
+  const shortBreak = clampNumber(raw.shortBreakDurationMinutes, MIN_DURATION_MINUTES, MAX_SHORT_BREAK_MINUTES, round2);
+  const longBreak = clampNumber(raw.longBreakDurationMinutes, MIN_DURATION_MINUTES, MAX_LONG_BREAK_MINUTES, round2);
+  const interval = clampNumber(raw.longBreakInterval, 1, MAX_LONG_BREAK_INTERVAL, Math.floor);
+  const volume = clampNumber(raw.soundVolume, 0, 1);
 
-  return Object.keys(safeSettings).length > 0 ? safeSettings : null;
+  if (work !== undefined) safe.workDurationMinutes = work;
+  if (shortBreak !== undefined) safe.shortBreakDurationMinutes = shortBreak;
+  if (longBreak !== undefined) safe.longBreakDurationMinutes = longBreak;
+  if (interval !== undefined) safe.longBreakInterval = interval;
+  if (volume !== undefined) safe.soundVolume = volume;
+  if (typeof raw.soundEnabled === 'boolean') safe.soundEnabled = raw.soundEnabled;
+  if (typeof raw.autoStartBreaks === 'boolean') safe.autoStartBreaks = raw.autoStartBreaks;
+  if (typeof raw.autoStartPomodoros === 'boolean') safe.autoStartPomodoros = raw.autoStartPomodoros;
+  if (typeof raw.keepAwake === 'boolean') safe.keepAwake = raw.keepAwake;
+
+  return Object.keys(safe).length > 0 ? safe : null;
 }

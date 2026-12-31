@@ -23,36 +23,29 @@ import { BACKUP_CHUNK_SIZE } from '../../utils/backupSanitizers';
 const TAG_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 const DEFAULT_TAG_BY_ID = new Map(DEFAULT_TAGS.map((t) => [t.id, t]));
 
-export interface ChunkedBackupTagInput {
+type BackupTagInput = {
   id?: string;
   name: string;
   color: string;
   isArchived?: boolean;
   createdAt?: string;
   updatedAt?: string;
-}
-
-export interface ChunkedBackupSessionInput {
+};
+type BackupSessionInput = {
   id?: string;
   tagId?: string | null;
   sessionType: 'WORK' | 'SHORT_BREAK' | 'LONG_BREAK';
   durationSeconds: number;
   completedAt: string;
   timerRunId?: string | null;
-}
-
-export interface ChunkedBackupCoffeeInput {
+};
+type BackupCoffeeInput = {
   id?: string;
   date: string;
   tagId?: string | null;
   createdAt?: string;
-}
-
-export interface ChunkedBackupImportResult {
-  tagsAdded: number;
-  sessionsAdded: number;
-  coffeeAdded: number;
-}
+};
+type ChunkedCounts = { tagsAdded: number; sessionsAdded: number; coffeeAdded: number };
 
 /**
  * Splits a backup import into chronologically sorted chunks, sends tags on
@@ -60,23 +53,18 @@ export interface ChunkedBackupImportResult {
  * with assertCanContinue, and aggregates exact server-returned counts.
  */
 export async function executeChunkedBackupImport(params: {
-  tags: ChunkedBackupTagInput[];
-  sessions: ChunkedBackupSessionInput[];
-  coffeeCups: ChunkedBackupCoffeeInput[];
+  tags: BackupTagInput[];
+  sessions: BackupSessionInput[];
+  coffeeCups: BackupCoffeeInput[];
   chunkSize?: number;
   assertCanContinue?: () => void;
   importBackupChunk: (payload: {
     mode: 'merge';
-    tags: ChunkedBackupTagInput[];
-    sessions: ChunkedBackupSessionInput[];
-    coffeeCups: ChunkedBackupCoffeeInput[];
-  }) => Promise<{
-    success: boolean;
-    tagsAdded?: number;
-    sessionsAdded?: number;
-    coffeeAdded?: number;
-  }>;
-}): Promise<ChunkedBackupImportResult> {
+    tags: BackupTagInput[];
+    sessions: BackupSessionInput[];
+    coffeeCups: BackupCoffeeInput[];
+  }) => Promise<{ success: boolean } & Partial<ChunkedCounts>>;
+}): Promise<ChunkedCounts> {
   const {
     tags,
     sessions,
@@ -89,11 +77,9 @@ export async function executeChunkedBackupImport(params: {
   const sortedSessions = [...sessions].sort(
     (a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)
   );
-  const sortedCups = [...coffeeCups].sort((a, b) => {
-    const dateCmp = a.date.localeCompare(b.date);
-    if (dateCmp !== 0) return dateCmp;
-    return (a.createdAt ?? '').localeCompare(b.createdAt ?? '');
-  });
+  const sortedCups = [...coffeeCups].sort(
+    (a, b) => a.date.localeCompare(b.date) || (a.createdAt ?? '').localeCompare(b.createdAt ?? '')
+  );
 
   const maxChunks = Math.max(
     Math.ceil(sortedSessions.length / chunkSize),
@@ -101,27 +87,23 @@ export async function executeChunkedBackupImport(params: {
     tags.length > 0 ? 1 : 0
   );
 
-  if (maxChunks === 0) {
-    assertCanContinue?.();
-    return { tagsAdded: 0, sessionsAdded: 0, coffeeAdded: 0 };
-  }
-
   let tagsAdded = 0;
   let sessionsAdded = 0;
   let coffeeAdded = 0;
 
+  if (maxChunks === 0) {
+    assertCanContinue?.();
+    return { tagsAdded, sessionsAdded, coffeeAdded };
+  }
+
   for (let i = 0; i < maxChunks; i++) {
     assertCanContinue?.();
-    const sessionSlice = sortedSessions.slice(i * chunkSize, (i + 1) * chunkSize);
-    const cupSlice = sortedCups.slice(i * chunkSize, (i + 1) * chunkSize);
-
     const res = await importBackupChunk({
       mode: 'merge',
       tags,
-      sessions: sessionSlice,
-      coffeeCups: cupSlice,
+      sessions: sortedSessions.slice(i * chunkSize, (i + 1) * chunkSize),
+      coffeeCups: sortedCups.slice(i * chunkSize, (i + 1) * chunkSize),
     });
-
     assertCanContinue?.();
     tagsAdded += res?.tagsAdded ?? 0;
     sessionsAdded += res?.sessionsAdded ?? 0;
@@ -477,11 +459,11 @@ export function useCloudMigration({
 
   const syncBackupToConvexChunked = useCallback(
     async (
-      tagsToSync: ChunkedBackupTagInput[],
-      sessionsToSync: ChunkedBackupSessionInput[],
-      cupsToSync: ChunkedBackupCoffeeInput[],
+      tagsToSync: BackupTagInput[],
+      sessionsToSync: BackupSessionInput[],
+      cupsToSync: BackupCoffeeInput[],
       options?: { assertCanContinue?: () => void }
-    ): Promise<ChunkedBackupImportResult> => {
+    ): Promise<ChunkedCounts> => {
       if (isConvexConnectedRef.current === false) {
         throw new Error('Cloud backup import requires an active internet connection.');
       }
