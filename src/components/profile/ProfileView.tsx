@@ -29,6 +29,8 @@ export const ProfileView: React.FC = () => {
     tags,
     coffeeCups,
     exportBackup,
+    importBackup,
+    isSyncGateActive,
     resetAllData,
   } = useData();
 
@@ -50,6 +52,8 @@ export const ProfileView: React.FC = () => {
   const isSessionsLoading = isCloudWriteBlocked || isCloudSessionsPending;
   const isCoffeeLoading = isCloudWriteBlocked || isCloudCoffeePending;
   const isHistoryLoading = isSessionsLoading || isCoffeeLoading;
+  const isCloudOffline =
+    isAuthenticated && convexSync.isConvexConfigured && !convexSync.isConvexConnected;
   const isOfflineHistoryUnavailable =
     (isCloudWriteBlocked || isCloudSessionsPending || isCloudCoffeePending) &&
     !convexSync.isConvexConnected;
@@ -89,10 +93,14 @@ export const ProfileView: React.FC = () => {
 
       <DataManagementCard
         exportBackup={exportBackup}
+        importBackup={importBackup}
         statusMessage={statusMessage}
         errorMessage={errorMessage}
-        isDisabled={isHistoryLoading}
+        onStatusMessage={setStatusMessage}
+        onErrorMessage={setErrorMessage}
+        isDisabled={isHistoryLoading || isSyncGateActive}
         isOfflineUnavailable={isOfflineHistoryUnavailable}
+        isImportOfflineUnavailable={isOfflineHistoryUnavailable || isCloudOffline}
       />
 
       <DangerZoneCard

@@ -1,22 +1,40 @@
 import { v } from "convex/values";
 import { mutation } from "./_generated/server";
 import { requireUser, DEFAULT_TAGS } from "./authHelper";
-import { sanitizeTagColor, MAX_TAG_NAME_LENGTH, MAX_TAGS_PER_USER } from "./tags";
-import { TAG_ID_REGEX } from "./timerHelpers";
+import { sanitizeTagColor, MAX_TAGS_PER_USER } from "./tags";
+import {
+  MAX_BACKUP_TAGS,
+  MAX_TAG_NAME_LENGTH,
+  MAX_RECORD_ID_LENGTH,
+  TAG_ID_REGEX,
+  MAX_BACKUP_SESSIONS,
+  MAX_BACKUP_COFFEE_CUPS,
+  MAX_COFFEE_CUPS_PER_DAY,
+  MAX_SESSION_DURATION_SECONDS,
+  SESSION_DEDUP_WINDOW_MS,
+  isCalendarDateWithinBounds,
+  parseValidBoundedTimestampMs,
+  synthesizeFallbackCupCreatedAt,
+  createSessionDeduplicator,
+} from "./defaultData";
 
 const MERGE_DEDUP_SCAN_LIMIT = 4000;
+const MAX_SESSION_DEDUP_BATCHES = 3;
 
-function sanitizeOptionalIso(raw: string | undefined, fallback: string): string {
-  if (!raw || raw.length > 64) return fallback;
-  const ms = Date.parse(raw);
-  return Number.isNaN(ms) ? fallback : new Date(ms).toISOString();
+function sanitizeOptionalIso(
+  raw: string | undefined,
+  fallback: string,
+  nowMs: number
+): string {
+  const ms = parseValidBoundedTimestampMs(raw, nowMs);
+  return ms === null ? fallback : new Date(ms).toISOString();
 }
 
-function mintUniqueTagId(validTagIds: Set<string>): string {
-  let candidate = `tag-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  while (validTagIds.has(candidate)) {
-    candidate = `tag-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-  }
+function mintUniqueTagId(validTagIds: Set<string>, counter: { value: number }): string {
+  let candidate: string;
+  do {
+    candidate = `tag-${Date.now()}-${(++counter.value).toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+  } while (validTagIds.has(candidate));
   return candidate;
 }
 
@@ -60,36 +78,42 @@ export const importBackup = mutation({
   },
   returns: v.object({
     success: v.boolean(),
+    tagsAdded: v.number(),
+    sessionsAdded: v.number(),
+    coffeeAdded: v.number(),
   }),
   handler: async (ctx, args) => {
     const user = await requireUser(ctx, true);
-    if (args.tags.length > 100) {
-      throw new Error("Cannot import more than 100 tags.");
+    if (args.tags.length > MAX_BACKUP_TAGS) {
+      throw new Error(`Cannot import more than ${MAX_BACKUP_TAGS} tags.`);
     }
-    if (args.sessions.length > 10000) {
+    if (args.sessions.length > MAX_BACKUP_SESSIONS) {
       throw new Error("Cannot import more than 10,000 sessions in a single backup.");
     }
-    if ((args.coffeeCups ?? []).length > 10000) {
+    const rawCups = args.coffeeCups ?? [];
+    if (rawCups.length > MAX_BACKUP_COFFEE_CUPS) {
       throw new Error("Cannot import more than 10,000 coffee cups in a single backup.");
     }
 
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    const tagIdCounter = { value: 0 };
 
     const cleanIncomingSessions = args.sessions.flatMap((s) => {
       if (
         !Number.isFinite(s.durationSeconds) ||
         s.durationSeconds <= 0 ||
-        s.durationSeconds > 86400 * 7
+        s.durationSeconds > MAX_SESSION_DURATION_SECONDS
       ) {
         return [];
       }
-      const parsedMs = new Date(s.completedAt).getTime();
-      if (Number.isNaN(parsedMs)) {
+      const parsedMs = parseValidBoundedTimestampMs(s.completedAt, nowMs);
+      if (parsedMs === null) {
         return [];
       }
       const sanitizedRunId =
         typeof s.timerRunId === "string" && s.timerRunId.trim().length > 0
-          ? s.timerRunId.trim().slice(0, 128)
+          ? s.timerRunId.trim().slice(0, MAX_RECORD_ID_LENGTH)
           : undefined;
       return [
         {
@@ -101,18 +125,27 @@ export const importBackup = mutation({
       ];
     });
 
-    const cleanIncomingCups = (args.coffeeCups ?? []).flatMap((c) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(c.date)) {
+    const rawCupCount = rawCups.length;
+    const cleanIncomingCups = rawCups.flatMap((c, idx) => {
+      if (!isCalendarDateWithinBounds(c.date, nowMs)) {
         return [];
       }
-      const parsedMs =
-        c.createdAt && c.createdAt.length <= 64
-          ? new Date(c.createdAt).getTime()
-          : NaN;
+      const hasExplicitCreatedAt =
+        typeof c.createdAt === "string" && c.createdAt.trim().length > 0;
+      let createdAt: string;
+      if (hasExplicitCreatedAt) {
+        const parsedMs = parseValidBoundedTimestampMs(c.createdAt, nowMs);
+        if (parsedMs === null) {
+          return [];
+        }
+        createdAt = new Date(parsedMs).toISOString();
+      } else {
+        createdAt = synthesizeFallbackCupCreatedAt(c.date, idx, rawCupCount, nowMs);
+      }
       return [
         {
           ...c,
-          createdAt: !Number.isNaN(parsedMs) ? new Date(parsedMs).toISOString() : now,
+          createdAt,
         },
       ];
     });
@@ -121,7 +154,7 @@ export const importBackup = mutation({
       if (rawId && TAG_ID_REGEX.test(rawId) && !validTagIds.has(rawId)) {
         return rawId;
       }
-      return mintUniqueTagId(validTagIds);
+      return mintUniqueTagId(validTagIds, tagIdCounter);
     };
 
     const existingTags = user.tags ?? DEFAULT_TAGS;
@@ -136,6 +169,7 @@ export const importBackup = mutation({
     });
 
     const mergedTags = [...existingTags];
+    let tagsAdded = 0;
     for (const incoming of args.tags) {
       const cleanName = incoming.name.trim().slice(0, MAX_TAG_NAME_LENGTH) || "Untitled Tag";
       const key = cleanName.toLowerCase();
@@ -147,8 +181,8 @@ export const importBackup = mutation({
       } else {
         const canonicalId = makeSafeTagId(incoming.id, validTagIds);
         const cleanColor = sanitizeTagColor(incoming.color);
-        const createdAt = sanitizeOptionalIso(incoming.createdAt, now);
-        const updatedAt = sanitizeOptionalIso(incoming.updatedAt, createdAt);
+        const createdAt = sanitizeOptionalIso(incoming.createdAt, now, nowMs);
+        const updatedAt = sanitizeOptionalIso(incoming.updatedAt, createdAt, nowMs);
         const newTag = {
           id: canonicalId,
           name: cleanName,
@@ -163,6 +197,7 @@ export const importBackup = mutation({
         }
         validTagIds.add(canonicalId);
         mergedTags.push(newTag);
+        tagsAdded += 1;
       }
     }
 
@@ -180,6 +215,7 @@ export const importBackup = mutation({
       return validTagIds.has(mapped) && TAG_ID_REGEX.test(mapped) ? mapped : undefined;
     };
 
+    let sessionsAdded = 0;
     if (cleanIncomingSessions.length > 0) {
       let minIncomingMs = Infinity;
       let maxIncomingMs = -Infinity;
@@ -187,48 +223,55 @@ export const importBackup = mutation({
         if (s.completedAtMs < minIncomingMs) minIncomingMs = s.completedAtMs;
         if (s.completedAtMs > maxIncomingMs) maxIncomingMs = s.completedAtMs;
       }
-      const lowerIso = new Date(minIncomingMs - 45_000).toISOString();
-      const upperIso = new Date(maxIncomingMs + 45_000).toISOString();
+      const lowerIso = new Date(Math.max(0, minIncomingMs - SESSION_DEDUP_WINDOW_MS)).toISOString();
+      const upperIso = new Date(maxIncomingMs + SESSION_DEDUP_WINDOW_MS).toISOString();
 
-      const existingSessions = await ctx.db
-        .query("sessions")
-        .withIndex("by_user_completed", (q) =>
-          q.eq("userId", user._id).gte("completedAt", lowerIso).lte("completedAt", upperIso)
-        )
-        .take(MERGE_DEDUP_SCAN_LIMIT);
+      const deduper = createSessionDeduplicator();
+      const seenSessionIds = new Set<string>();
+      let cursorIso = lowerIso;
+      for (let batchIdx = 0; batchIdx < MAX_SESSION_DEDUP_BATCHES; batchIdx++) {
+        const batch = await ctx.db
+          .query("sessions")
+          .withIndex("by_user_completed", (q) =>
+            q.eq("userId", user._id).gte("completedAt", cursorIso).lte("completedAt", upperIso)
+          )
+          .take(MERGE_DEDUP_SCAN_LIMIT);
 
-      const existingRunIds = new Set<string>();
-      for (const s of existingSessions) {
-        if (s.timerRunId) existingRunIds.add(s.timerRunId);
+        let newlySeenInBatch = 0;
+        for (const s of batch) {
+          if (seenSessionIds.has(s._id)) continue;
+          seenSessionIds.add(s._id);
+          newlySeenInBatch += 1;
+          const ms = Date.parse(s.completedAt);
+          if (!Number.isNaN(ms)) {
+            deduper.addExisting({
+              sessionType: s.sessionType,
+              completedAt: s.completedAt,
+              completedAtMs: ms,
+              timerRunId: s.timerRunId,
+            });
+          }
+        }
+
+        if (batch.length < MERGE_DEDUP_SCAN_LIMIT || newlySeenInBatch === 0) {
+          break;
+        }
+        const lastCompletedAt = batch[batch.length - 1].completedAt;
+        if (lastCompletedAt >= upperIso) {
+          break;
+        }
+        cursorIso = lastCompletedAt;
       }
-      const existingSessionKeys = new Set(
-        existingSessions.map((s) => `${s.sessionType}-${s.completedAt}`)
-      );
-      const existingSessionTimestamps = existingSessions.map((s) => ({
-        sessionType: s.sessionType,
-        ms: new Date(s.completedAt).getTime(),
-      }));
 
       for (const session of cleanIncomingSessions) {
-        if (session.timerRunId && existingRunIds.has(session.timerRunId)) {
-          continue;
-        }
-        const key = `${session.sessionType}-${session.completedAt}`;
-        const incomingMs = session.completedAtMs;
-        const isNearDuplicate = existingSessionTimestamps.some(
-          (e) =>
-            e.sessionType === session.sessionType &&
-            !Number.isNaN(e.ms) &&
-            Math.abs(e.ms - incomingMs) <= 45000
-        );
-
-        if (!existingSessionKeys.has(key) && !isNearDuplicate) {
-          existingSessionKeys.add(key);
-          if (session.timerRunId) existingRunIds.add(session.timerRunId);
-          existingSessionTimestamps.push({
+        if (
+          deduper.tryAccept({
             sessionType: session.sessionType,
-            ms: incomingMs,
-          });
+            completedAt: session.completedAt,
+            completedAtMs: session.completedAtMs,
+            timerRunId: session.timerRunId,
+          })
+        ) {
           await ctx.db.insert("sessions", {
             userId: user._id,
             tagId: resolveMergedTagId(session.tagId),
@@ -237,42 +280,69 @@ export const importBackup = mutation({
             completedAt: session.completedAt,
             ...(session.timerRunId ? { timerRunId: session.timerRunId } : {}),
           });
+          sessionsAdded += 1;
         }
       }
     }
 
+    let coffeeAdded = 0;
     if (cleanIncomingCups.length > 0) {
-      let minDate = cleanIncomingCups[0].date;
-      let maxDate = cleanIncomingCups[0].date;
-      for (const c of cleanIncomingCups) {
-        if (c.date < minDate) minDate = c.date;
-        if (c.date > maxDate) maxDate = c.date;
-      }
+      const sortedDates = Array.from(new Set(cleanIncomingCups.map((c) => c.date))).sort();
+      const maxDate = sortedDates[sortedDates.length - 1];
+      const existingCupKeys = new Set<string>();
+      const cupCountByDate = new Map<string, number>();
+      const seenCupIds = new Set<string>();
 
-      const existingCups = await ctx.db
-        .query("coffee_cups")
-        .withIndex("by_user_date", (q) =>
-          q.eq("userId", user._id).gte("date", minDate).lte("date", maxDate)
-        )
-        .take(MERGE_DEDUP_SCAN_LIMIT);
-      const existingCupKeys = new Set(
-        existingCups.map((c) => `${c.date}-${c.createdAt}`)
-      );
+      let cursorDate = sortedDates[0];
+      for (let batchIdx = 0; batchIdx < MAX_SESSION_DEDUP_BATCHES; batchIdx++) {
+        const batch = await ctx.db
+          .query("coffee_cups")
+          .withIndex("by_user_date", (q) =>
+            q.eq("userId", user._id).gte("date", cursorDate).lte("date", maxDate)
+          )
+          .take(MERGE_DEDUP_SCAN_LIMIT);
+
+        let newlySeen = 0;
+        for (const cup of batch) {
+          if (seenCupIds.has(cup._id)) continue;
+          seenCupIds.add(cup._id);
+          newlySeen += 1;
+          existingCupKeys.add(`${cup.date}-${cup.createdAt}`);
+          cupCountByDate.set(cup.date, (cupCountByDate.get(cup.date) ?? 0) + 1);
+        }
+
+        if (batch.length < MERGE_DEDUP_SCAN_LIMIT || newlySeen === 0) break;
+        const lastDate = batch[batch.length - 1].date;
+        if (lastDate >= maxDate) break;
+        cursorDate = lastDate;
+      }
 
       for (const cup of cleanIncomingCups) {
         const key = `${cup.date}-${cup.createdAt}`;
-        if (!existingCupKeys.has(key)) {
-          existingCupKeys.add(key);
-          await ctx.db.insert("coffee_cups", {
-            userId: user._id,
-            date: cup.date,
-            tagId: resolveMergedTagId(cup.tagId),
-            createdAt: cup.createdAt,
-          });
+        if (existingCupKeys.has(key)) {
+          continue;
         }
+        const currentDayCount = cupCountByDate.get(cup.date) ?? 0;
+        if (currentDayCount >= MAX_COFFEE_CUPS_PER_DAY) {
+          continue;
+        }
+        existingCupKeys.add(key);
+        cupCountByDate.set(cup.date, currentDayCount + 1);
+        await ctx.db.insert("coffee_cups", {
+          userId: user._id,
+          date: cup.date,
+          tagId: resolveMergedTagId(cup.tagId),
+          createdAt: cup.createdAt,
+        });
+        coffeeAdded += 1;
       }
     }
 
-    return { success: true };
+    return {
+      success: true,
+      tagsAdded,
+      sessionsAdded,
+      coffeeAdded,
+    };
   },
 });

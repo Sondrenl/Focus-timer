@@ -361,6 +361,7 @@ describe("Guest Repositories, Serialization & Backup Export", () => {
       expect(() => ls.setItem("k1", { v: "mem-only" })).not.toThrow();
       expect(ls.getItem("k1", null)).toEqual({ v: "mem-only" });
       expect(() => ls.setItem("k2", { big: "payload" }, { throwOnQuotaError: true })).toThrow(/QuotaExceededError/);
+      expect(ls.getItem("k2", null)).toBeNull();
 
       // Peer-tab storage event invalidates memoryCache
       maxBytes = Infinity;

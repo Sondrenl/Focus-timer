@@ -4,12 +4,12 @@ import { Tag, CreateTagInput, UpdateTagInput, DEFAULT_TAGS } from '../../types/t
 import { UserSettings, DEFAULT_SETTINGS } from '../../types/settings';
 import { UserProfile, DEFAULT_PROFILE } from '../../types/user';
 import { SessionAttempt } from '../../types/telemetry';
-import { IStorageService } from './IStorageService';
+import { IStorageService, StorageSetOptions } from './IStorageService';
 import { toDateKey } from '../../utils/dates';
 import { sanitizeHexColor } from '../../utils/colors';
+import { MAX_COFFEE_CUPS_PER_DAY, MAX_TAG_NAME_LENGTH } from '../../../convex/defaultData';
 
 const EPOCH_ISO = '1970-01-01T00:00:00.000Z';
-const MAX_TAG_NAME_LENGTH = 50;
 const MAX_TAGS_LIMIT = 100;
 const MAX_LOCAL_ATTEMPTS = 5000;
 const MAX_PAUSE_INTERVALS = 50;
@@ -65,6 +65,10 @@ abstract class QueuedRepository {
     this.queue = next.catch(() => {});
     return next;
   }
+
+  runExclusive<T>(task: () => Promise<T>): Promise<T> {
+    return this.enqueue(task);
+  }
 }
 
 export class SessionRepository extends QueuedRepository {
@@ -91,9 +95,13 @@ export class SessionRepository extends QueuedRepository {
     });
   }
 
+  writeAllDirect(sessions: CompletedSession[], options?: StorageSetOptions): void {
+    this.storage.setItem(SessionRepository.KEY, Array.isArray(sessions) ? sessions : [], options);
+  }
+
   async saveAll(sessions: CompletedSession[]): Promise<void> {
     return this.enqueue(async () => {
-      this.storage.setItem(SessionRepository.KEY, Array.isArray(sessions) ? sessions : []);
+      this.writeAllDirect(sessions);
     });
   }
 
@@ -132,8 +140,8 @@ export class CoffeeRepository extends QueuedRepository {
     return this.enqueue(async () => {
       const all = await this.getAll();
       const cupsTodayCount = all.reduce((acc, c) => (c.date === date ? acc + 1 : acc), 0);
-      if (cupsTodayCount >= 50) {
-        throw new Error('Maximum limit of 50 coffee cups per day reached.');
+      if (cupsTodayCount >= MAX_COFFEE_CUPS_PER_DAY) {
+        throw new Error(`Maximum limit of ${MAX_COFFEE_CUPS_PER_DAY} coffee cups per day reached.`);
       }
       const newCup: CoffeeCup = {
         id: `coffee-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -167,12 +175,16 @@ export class CoffeeRepository extends QueuedRepository {
     });
   }
 
+  writeAllDirect(cups: CoffeeCup[], options?: StorageSetOptions): void {
+    const sorted = [...cups].sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+    this.storage.setItem(CoffeeRepository.KEY, sorted, options);
+  }
+
   async saveAll(cups: CoffeeCup[]): Promise<void> {
     return this.enqueue(async () => {
-      const sorted = [...cups].sort(
-        (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-      );
-      this.storage.setItem(CoffeeRepository.KEY, sorted);
+      this.writeAllDirect(cups);
     });
   }
 
@@ -263,16 +275,20 @@ export class TagRepository extends QueuedRepository {
     });
   }
 
+  writeAllDirect(tags: Tag[], options?: StorageSetOptions): void {
+    const safeList = (Array.isArray(tags) ? tags : []).slice(0, MAX_TAGS_LIMIT).map((t) => ({
+      ...t,
+      name: typeof t.name === 'string' ? t.name.trim().slice(0, MAX_TAG_NAME_LENGTH) || 'Tag' : 'Tag',
+      color: sanitizeHexColor(t.color),
+      isArchived: Boolean(t.isArchived),
+      updatedAt: t.updatedAt || t.createdAt || EPOCH_ISO,
+    }));
+    this.storage.setItem(TagRepository.KEY, safeList, options);
+  }
+
   async saveAll(tags: Tag[]): Promise<void> {
     return this.enqueue(async () => {
-      const safeList = (Array.isArray(tags) ? tags : []).slice(0, MAX_TAGS_LIMIT).map((t) => ({
-        ...t,
-        name: typeof t.name === 'string' ? t.name.trim().slice(0, MAX_TAG_NAME_LENGTH) || 'Tag' : 'Tag',
-        color: sanitizeHexColor(t.color),
-        isArchived: Boolean(t.isArchived),
-        updatedAt: t.updatedAt || t.createdAt || EPOCH_ISO,
-      }));
-      this.storage.setItem(TagRepository.KEY, safeList);
+      this.writeAllDirect(tags);
     });
   }
 
@@ -427,4 +443,65 @@ export class TelemetryRepository extends QueuedRepository {
   async clear(): Promise<void> {
     return this.enqueue(async () => this.safeSetArray([]));
   }
+}
+
+type GuestDataSlice = {
+  tags: Tag[];
+  sessions: CompletedSession[];
+  coffeeCups: CoffeeCup[];
+};
+
+/**
+ * Executes a guest-mode backup import atomically under exclusive locks across
+ * tags -> sessions -> coffee repositories, rolling back prior writes on failure.
+ */
+export async function runAtomicGuestImport<T>(
+  repos: {
+    tagRepository: TagRepository;
+    sessionRepository: SessionRepository;
+    coffeeRepository: CoffeeRepository;
+  },
+  computeMerge: (current: GuestDataSlice) => GuestDataSlice & { result: T },
+  onCommitted?: (committed: GuestDataSlice) => void
+): Promise<GuestDataSlice & { result: T }> {
+  const { tagRepository: tagRepo, sessionRepository: sessionRepo, coffeeRepository: coffeeRepo } = repos;
+
+  return tagRepo.runExclusive(() =>
+    sessionRepo.runExclusive(() =>
+      coffeeRepo.runExclusive(async () => {
+        const [prevTags, prevSessions, prevCoffee] = await Promise.all([
+          tagRepo.getAll(),
+          sessionRepo.getAll(),
+          coffeeRepo.getAll(),
+        ]);
+
+        const next = computeMerge({
+          tags: prevTags,
+          sessions: prevSessions,
+          coffeeCups: prevCoffee,
+        });
+
+        const rollbacks: Array<() => void> = [];
+        try {
+          sessionRepo.writeAllDirect(next.sessions, { throwOnQuotaError: true });
+          rollbacks.push(() => sessionRepo.writeAllDirect(prevSessions, { throwOnQuotaError: false }));
+          coffeeRepo.writeAllDirect(next.coffeeCups, { throwOnQuotaError: true });
+          rollbacks.push(() => coffeeRepo.writeAllDirect(prevCoffee, { throwOnQuotaError: false }));
+          tagRepo.writeAllDirect(next.tags, { throwOnQuotaError: true });
+        } catch (err) {
+          for (const rollback of rollbacks.reverse()) {
+            try {
+              rollback();
+            } catch {
+              // Best-effort rollback
+            }
+          }
+          throw err;
+        }
+
+        onCommitted?.({ tags: next.tags, sessions: next.sessions, coffeeCups: next.coffeeCups });
+        return next;
+      })
+    )
+  );
 }
